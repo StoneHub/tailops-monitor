@@ -43,6 +43,21 @@ public protocol TailOpsAppGroupRequestStoring {
     func clearWormholeOpenRequest() throws
 }
 
+public protocol TailOpsCompanionSecretStoring: Sendable {
+    func secret(for pairingID: String) throws -> String?
+    func save(secret: String, for pairingID: String) throws
+    func deleteSecret(for pairingID: String) throws
+}
+
+public protocol TailOpsCompanionStateStoring: Sendable {
+    func loadCompanionConfiguration() throws -> TailOpsCompanionConfiguration?
+    func saveCompanionConfiguration(_ configuration: TailOpsCompanionConfiguration) throws
+    func loadCompanionLastEvent() throws -> TailOpsCompanionLastEvent?
+    func saveCompanionLastEvent(_ event: TailOpsCompanionLastEvent?) throws
+    func loadCompanionReplayRecords(at date: Date) throws -> [TailOpsCompanionReplayRecord]
+    func saveCompanionReplayRecords(_ records: [TailOpsCompanionReplayRecord], at date: Date) throws
+}
+
 public enum TailOpsWormholeSecretStoreError: LocalizedError, Equatable {
     case invalidSecret
     case keychainFailure(OSStatus)
@@ -118,11 +133,80 @@ public struct TailOpsWormholeSecretStore: TailOpsWormholeSecretStoring {
     }
 }
 
+public struct TailOpsCompanionSecretStore: TailOpsCompanionSecretStoring {
+    public static let service = "dev.tailops.monitor.companion"
+
+    public init() {}
+
+    public func secret(for pairingID: String) throws -> String? {
+        var query = baseQuery(pairingID: pairingID)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else {
+            throw TailOpsWormholeSecretStoreError.keychainFailure(status)
+        }
+        guard let data = result as? Data,
+              let secret = String(data: data, encoding: .utf8),
+              !secret.isEmpty
+        else {
+            throw TailOpsWormholeSecretStoreError.invalidSecret
+        }
+        return secret
+    }
+
+    public func save(secret: String, for pairingID: String) throws {
+        let cleanSecret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSecret.isEmpty else {
+            throw TailOpsWormholeSecretStoreError.invalidSecret
+        }
+
+        let data = Data(cleanSecret.utf8)
+        let query = baseQuery(pairingID: pairingID)
+        let updateStatus = SecItemUpdate(
+            query as CFDictionary,
+            [kSecValueData as String: data] as CFDictionary
+        )
+        if updateStatus == errSecSuccess { return }
+        guard updateStatus == errSecItemNotFound else {
+            throw TailOpsWormholeSecretStoreError.keychainFailure(updateStatus)
+        }
+
+        var insertion = query
+        insertion[kSecValueData as String] = data
+        insertion[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let addStatus = SecItemAdd(insertion as CFDictionary, nil)
+        guard addStatus == errSecSuccess else {
+            throw TailOpsWormholeSecretStoreError.keychainFailure(addStatus)
+        }
+    }
+
+    public func deleteSecret(for pairingID: String) throws {
+        let status = SecItemDelete(baseQuery(pairingID: pairingID) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw TailOpsWormholeSecretStoreError.keychainFailure(status)
+        }
+    }
+
+    private func baseQuery(pairingID: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecAttrAccount as String: pairingID
+        ]
+    }
+}
+
 public struct SharedSnapshotStore:
     TailnetStateStoring,
     TailOpsSettingsStoring,
     TailOpsWormholeStateStoring,
-    TailOpsAppGroupRequestStoring
+    TailOpsAppGroupRequestStoring,
+    TailOpsCompanionStateStoring,
+    @unchecked Sendable
 {
     public static let appGroupIdentifier = "group.dev.tailops.monitor"
     private let fileManager: FileManager
@@ -312,6 +396,44 @@ public struct SharedSnapshotStore:
     public func saveRefreshHealth(_ health: TailOpsRefreshHealth) throws {
         let data = try JSONEncoder.tailops.encode(health)
         try write(data, path: "tailops-refresh-health.json")
+    }
+
+    public func loadCompanionConfiguration() throws -> TailOpsCompanionConfiguration? {
+        try loadFirstExisting(path: "tailops-companion-config.json", as: TailOpsCompanionConfiguration.self)
+    }
+
+    public func saveCompanionConfiguration(_ configuration: TailOpsCompanionConfiguration) throws {
+        let data = try JSONEncoder.tailops.encode(configuration)
+        try write(data, path: "tailops-companion-config.json")
+    }
+
+    public func loadCompanionLastEvent() throws -> TailOpsCompanionLastEvent? {
+        try loadFirstExisting(path: "tailops-companion-last-event.json", as: TailOpsCompanionLastEvent.self)
+    }
+
+    public func saveCompanionLastEvent(_ event: TailOpsCompanionLastEvent?) throws {
+        if let event {
+            let data = try JSONEncoder.tailops.encode(event)
+            try write(data, path: "tailops-companion-last-event.json")
+        } else {
+            try delete(path: "tailops-companion-last-event.json")
+        }
+    }
+
+    public func loadCompanionReplayRecords(at date: Date = Date()) throws -> [TailOpsCompanionReplayRecord] {
+        let records = try loadFirstExisting(
+            path: "tailops-companion-replay.json",
+            as: [TailOpsCompanionReplayRecord].self
+        ) ?? []
+        return Array(records.filter { $0.expiresAt > date }.suffix(256))
+    }
+
+    public func saveCompanionReplayRecords(
+        _ records: [TailOpsCompanionReplayRecord],
+        at date: Date = Date()
+    ) throws {
+        let bounded = Array(records.filter { $0.expiresAt > date }.suffix(256))
+        try write(JSONEncoder.tailops.encode(bounded), path: "tailops-companion-replay.json")
     }
 
     private func loadFirstExisting<T: Decodable>(path: String, as type: T.Type) throws -> T? {

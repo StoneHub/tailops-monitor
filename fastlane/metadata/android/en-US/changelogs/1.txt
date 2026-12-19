@@ -1,0 +1,5 @@
+Initial release of TailOps Android Companion:
+- QR and link pairing with TailOps on macOS over Tailscale
+- On-device OTP extraction from incoming notifications
+- AES-256-GCM encrypted direct tailnet delivery with replay protection
+- Built-in Ping Mac, Test OTP, and Android 15+/17 sensitive-notification diagnostics

@@ -30,6 +30,7 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
         )
         Self.openWormholeWindowIfRequested()
         TailOpsWormholePendingSignalServer.shared.start()
+        TailOpsCompanionReceiverService.shared.start()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -39,6 +40,7 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        TailOpsCompanionReceiverService.shared.stop()
         DistributedNotificationCenter.default().removeObserver(self)
         NSAppleEventManager.shared().removeEventHandler(
             forEventClass: AEEventClass(kInternetEventClass),
@@ -107,6 +109,8 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
             refreshIfRequested()
         case TailOpsSettingsOpenSignal.url.host:
             openSettingsWindow()
+        case "companion":
+            TailOpsSettingsWindowController.shared.show(section: .companion)
         case TailOpsWormholeSignal.url.host:
             openWormholeWindow()
         default:

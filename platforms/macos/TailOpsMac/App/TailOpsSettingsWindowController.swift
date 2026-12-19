@@ -12,16 +12,22 @@ final class TailOpsSettingsWindowController {
 
     private init() {}
 
-    func show(preferencesModel: TailOpsPreferencesModel? = nil) {
+    func show(
+        preferencesModel: TailOpsPreferencesModel? = nil,
+        section: TailOpsSettingsView.SettingsSection = .general
+    ) {
         if let preferencesModel {
             self.preferencesModel = preferencesModel
         }
 
         let model = self.preferencesModel ?? TailOpsPreferencesModel()
-        let settingsView = TailOpsSettingsView(preferencesModel: model)
+        let settingsView = TailOpsSettingsView(preferencesModel: model, initialSection: section)
 
         if let window, let hostingController {
             hostingController.rootView = settingsView
+            if section == .companion {
+                NotificationCenter.default.post(name: .tailOpsOpenCompanionSettings, object: nil)
+            }
             show(window)
             return
         }
