@@ -68,7 +68,7 @@ object TailOpsCompanionClient {
             return CompanionSendResult.Failed("Refused non-Tailscale destination host.")
         }
 
-        val vpnNetwork = findActiveVpnNetwork(context)
+        val vpnNetwork = findActiveTailscaleVpnNetwork(context)
             ?: return CompanionSendResult.Failed("Tailscale VPN is not active.")
 
         val resolved = runCatching { vpnNetwork.getAllByName(pairedMac.host) }.getOrNull()
@@ -139,21 +139,31 @@ object TailOpsCompanionClient {
             }
         } catch (e: IOException) {
             CompanionSendResult.Failed("Mac unreachable over Tailscale (${e.javaClass.simpleName}).")
+        } catch (e: Exception) {
+            CompanionSendResult.Failed("Could not send over Tailscale (${e.javaClass.simpleName}).")
         } finally {
             connection?.disconnect()
         }
     }
 
-    fun findActiveVpnNetwork(context: Context): Network? {
+    fun findActiveTailscaleVpnNetwork(context: Context): Network? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null
+        fun isTailscaleNetwork(network: Network): Boolean {
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
+            val lp = cm.getLinkProperties(network) ?: return false
+            return TailnetAddressValidator.isTailscaleVpnLink(
+                linkAddresses = lp.linkAddresses.map { it.address },
+                dnsServers = lp.dnsServers,
+                domains = lp.domains
+            )
+        }
         val active = cm.activeNetwork
-        if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+        if (active != null && isTailscaleNetwork(active)) {
             return active
         }
         @Suppress("DEPRECATION")
-        return cm.allNetworks.firstOrNull { network ->
-            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        }
+        return cm.allNetworks.firstOrNull(::isTailscaleNetwork)
     }
 }

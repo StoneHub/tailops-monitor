@@ -304,21 +304,59 @@ object TailnetAddressValidator {
         return magicDnsRegex.matches(host)
     }
 
+    fun isTailscaleUlaInetAddress(addr: InetAddress): Boolean {
+        if (addr !is Inet6Address) return false
+        val b = addr.address
+        return b.size == 16 &&
+            (b[0].toInt() and 0xFF) == 0xFD &&
+            (b[1].toInt() and 0xFF) == 0x7A &&
+            (b[2].toInt() and 0xFF) == 0x11 &&
+            (b[3].toInt() and 0xFF) == 0x5C &&
+            (b[4].toInt() and 0xFF) == 0xA1 &&
+            (b[5].toInt() and 0xFF) == 0xE0
+    }
+
+    fun isTailscaleMagicDnsServer(addr: InetAddress): Boolean {
+        return when (addr) {
+            is Inet4Address -> {
+                val b = addr.address
+                (b[0].toInt() and 0xFF) == 100 &&
+                    (b[1].toInt() and 0xFF) == 100 &&
+                    (b[2].toInt() and 0xFF) == 100 &&
+                    (b[3].toInt() and 0xFF) == 100
+            }
+            is Inet6Address -> {
+                val b = addr.address
+                isTailscaleUlaInetAddress(addr) &&
+                    (6..14).all { b[it].toInt() == 0 } &&
+                    (b[15].toInt() and 0xFF) == 0x53
+            }
+            else -> false
+        }
+    }
+
+    /**
+     * Distinguishes a Tailscale VPN interface from unrelated VPNs that may also use RFC 6598 CGNAT.
+     */
+    fun isTailscaleVpnLink(
+        linkAddresses: List<InetAddress>,
+        dnsServers: List<InetAddress>,
+        domains: String?
+    ): Boolean {
+        if (linkAddresses.none { isTailnetInetAddress(it) }) return false
+        if (linkAddresses.any { isTailscaleUlaInetAddress(it) }) return true
+        if (dnsServers.any { isTailscaleMagicDnsServer(it) }) return true
+        val domainTokens = domains?.split(',', ' ', ';')?.map { it.trim().lowercase() }.orEmpty()
+        return domainTokens.any { it.endsWith(".ts.net") || it.endsWith(".ts.net.") }
+    }
+
     fun isTailnetInetAddress(addr: InetAddress): Boolean {
         return when (addr) {
             is Inet4Address -> {
                 val b = addr.address
                 (b[0].toInt() and 0xFF) == 100 && ((b[1].toInt() and 0xFF) and 0xC0) == 64
             }
-            is Inet6Address -> {
-                val b = addr.address
-                (b[0].toInt() and 0xFF) == 0xFD &&
-                    (b[1].toInt() and 0xFF) == 0x7A &&
-                    (b[2].toInt() and 0xFF) == 0x11 &&
-                    (b[3].toInt() and 0xFF) == 0x5C &&
-                    (b[4].toInt() and 0xFF) == 0xA1 &&
-                    (b[5].toInt() and 0xFF) == 0xE0
-            }
+            is Inet6Address -> isTailscaleUlaInetAddress(addr)
             else -> false
         }
     }

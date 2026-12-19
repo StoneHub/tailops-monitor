@@ -99,6 +99,37 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
         XCTAssertNil(try store.loadCompanionLastEvent())
     }
 
+    func testThrowingReplayStorePreventsClipboardDelivery() throws {
+        let recorder = CaptureBox()
+        let failingStore = ThrowingReplayCompanionStore(
+            configuration: TailOpsCompanionConfiguration(
+                isEnabled: true,
+                port: 39118,
+                pairingID: pairingID,
+                copyNotificationsEnabled: true
+            )
+        )
+        let service = TailOpsCompanionReceiverService(
+            store: failingStore,
+            secretStore: InMemoryCompanionSecretStore(secrets: [pairingID: secret]),
+            clipboardWriter: { recorder.clipboardValues.append($0); return true },
+            notifier: { source, isTest in recorder.notifications.append((source, isTest)) }
+        )
+        let event = TailOpsCompanionEvent(
+            kind: .otp,
+            messageID: "eeeeeeee-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+            code: "482910",
+            source: "Messages",
+            isTest: false,
+            sentAt: now,
+            expiresAt: now.addingTimeInterval(60)
+        )
+
+        XCTAssertThrowsError(try service.accept(try makeRequest(event: event), now: now))
+        XCTAssertTrue(recorder.clipboardValues.isEmpty)
+        XCTAssertTrue(recorder.notifications.isEmpty)
+    }
+
     func testReplayIsRejected() throws {
         let (service, root, recorder) = try makeConfiguredService()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -306,5 +337,23 @@ private final class InMemoryCompanionSecretStore: TailOpsCompanionSecretStoring,
 
     func deleteSecret(for pairingID: String) throws {
         lock.withLock { _ = secrets.removeValue(forKey: pairingID) }
+    }
+}
+
+private final class ThrowingReplayCompanionStore: TailOpsCompanionStateStoring, @unchecked Sendable {
+    struct SimulatedFailure: Error {}
+    let configuration: TailOpsCompanionConfiguration
+
+    init(configuration: TailOpsCompanionConfiguration) {
+        self.configuration = configuration
+    }
+
+    func loadCompanionConfiguration() throws -> TailOpsCompanionConfiguration? { configuration }
+    func saveCompanionConfiguration(_ configuration: TailOpsCompanionConfiguration) throws {}
+    func loadCompanionLastEvent() throws -> TailOpsCompanionLastEvent? { nil }
+    func saveCompanionLastEvent(_ event: TailOpsCompanionLastEvent?) throws {}
+    func loadCompanionReplayRecords(at date: Date) throws -> [TailOpsCompanionReplayRecord] { [] }
+    func saveCompanionReplayRecords(_ records: [TailOpsCompanionReplayRecord], at date: Date) throws {
+        throw SimulatedFailure()
     }
 }

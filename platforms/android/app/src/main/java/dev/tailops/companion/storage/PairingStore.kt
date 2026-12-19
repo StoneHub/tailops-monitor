@@ -73,10 +73,13 @@ object PairingStore {
         notifyChanged()
     }
 
-    fun hasPairing(context: Context): Boolean {
+    fun currentPairingID(context: Context): String? {
         val p = prefs(context)
-        return p.getString(KEY_PAIRING_ID, null) != null && p.getString(KEY_SECRET_CIPHERTEXT, null) != null
+        if (p.getString(KEY_SECRET_CIPHERTEXT, null) == null) return null
+        return p.getString(KEY_PAIRING_ID, null)
     }
+
+    fun hasPairing(context: Context): Boolean = currentPairingID(context) != null
 
     fun loadPairing(context: Context): PairedMac? {
         val p = prefs(context)

@@ -31,6 +31,38 @@ class OtpExtractorTest {
             OtpExtractionResult.Extracted("A7K9M2", "Messages"),
             OtpExtractor.extract("Stripe", "Your verification code is A7K9M2", "Messages")
         )
+        assertEquals(
+            OtpExtractionResult.Extracted("123456", "Messages"),
+            OtpExtractor.extract("Instagram", "123 456 is your Instagram code. Don't share it.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Extracted("123456", "Messages"),
+            OtpExtractor.extract("WhatsApp", "Your WhatsApp code: 123-456. Don't share this code with others", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Extracted("123456", "Messages"),
+            OtpExtractor.extract("Signal", "Your Signal code: 123456", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Extracted("12345", "Messages"),
+            OtpExtractor.extract("Telegram", "Telegram code: 12345", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Extracted("482910", "Messages"),
+            OtpExtractor.extract("Bank", "Your code is 482910", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Extracted("1234567", "Messages"),
+            OtpExtractor.extract("Microsoft", "Your Microsoft account code is 1234567", "Messages")
+        )
+    }
+
+    @Test
+    fun explicitTitleOtpBeatsUnrelatedBodyNumber() {
+        assertEquals(
+            OtpExtractionResult.Extracted("482910", "Messages"),
+            OtpExtractor.extract("Your login code is 482910", "For assistance, text HELP to 22395.", "Messages")
+        )
     }
 
     @Test
@@ -90,6 +122,18 @@ class OtpExtractorTest {
         assertEquals(
             OtpExtractionResult.Ignored,
             OtpExtractor.extract("Store", "Use discount code 654321 at checkout.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Bank", "Enter ZIP code 90210 to verify your address.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Store", "Use promo code SAVE20 to confirm your order.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Store", "Apply discount code 654321 to confirm checkout.", "Messages")
         )
     }
 

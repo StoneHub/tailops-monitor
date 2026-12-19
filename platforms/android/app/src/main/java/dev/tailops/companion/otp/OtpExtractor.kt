@@ -34,14 +34,22 @@ object OtpExtractor {
             "verify\\s+(?:your|this|identity|account|login|phone|email|number)|" +
             "to\\s+verify|to\\s+confirm|to\\s+sign\\s+in|to\\s+log\\s+in|" +
             "security\\s+pin|verification\\s+pin|single[-\\s]?use\\s+code|" +
-            "do\\s+not\\s+share\\s+(?:this|your)\\s+code|never\\s+share\\s+(?:this|your)\\s+code|" +
+            "(?:do\\s+not|don't|never)\\s+share\\s+(?:this|your|it)|" +
             "google\\s+verification|apple\\s+account\\s+code|apple\\s+id\\s+code" +
             ")\\b|(?:\\bG-\\d{4,8}\\b)",
         RegexOption.IGNORE_CASE
     )
 
-    private val nonAuthContextRegex = Regex(
-        "\\b(?:zip|postal|area|discount|promo|coupon|referral|gift|order|tracking|dress|error|status|color|bar|qr|source)\\s+code\\b",
+    // Narrow brand/account code phrasing (evaluated after non-auth spans like ZIP/promo codes are scrubbed).
+    private val directCodePhraseRegex = Regex(
+        "(?:\\b(?:your\\s+)?(?:[A-Za-z0-9]+\\s+){0,2}code\\s*(?:is|:)\\s*(?:G-)?(?:\\d{3}[-\\s]\\d{3}|\\d{4,8}|(?=[A-Za-z0-9]*\\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{5,10})(?![A-Za-z0-9])|" +
+            "(?<![A-Za-z0-9])(?:G-)?(?:\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+is\\s+your\\s+(?:[A-Za-z0-9-]+\\s+){0,3}code\\b)",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Non-authentication "code" phrases scrubbed (along with their attached value) before auth checks or matching.
+    private val nonAuthCodeSpanRegex = Regex(
+        "\\b(?:zip|postal|area|discount|promo|promotional|coupon|referral|gift|order|tracking|dress|error|status|color|bar|qr|source)\\s+code(?:\\s*(?:is|:|=|#|-)?\\s*[A-Za-z0-9-]{3,12})?\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -54,7 +62,7 @@ object OtpExtractor {
         RegexOption.IGNORE_CASE
     )
     private val codeBeforeKeywordRegex = Regex(
-        "(?<![A-Za-z0-9])(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+(?:is\\s+your|is\\s+the)\\s+(?:[A-Za-z0-9-]+\\s+){0,3}(?:verification|security|login|sign[-\\s]?in|one[-\\s]?time|passcode|otp|auth(?:entication)?|confirmation)\\s*(?:code|passcode|otp|pin)?\\b",
+        "(?<![A-Za-z0-9])(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+(?:is\\s+your|is\\s+the)\\s+(?:[A-Za-z0-9-]+\\s+){0,3}code\\b",
         RegexOption.IGNORE_CASE
     )
     private val splitSixDigitRegex = Regex("(?<![A-Za-z0-9])(\\d{3})[-\\s](\\d{3})(?![A-Za-z0-9])")
@@ -90,19 +98,35 @@ object OtpExtractor {
             return OtpExtractionResult.Ignored
         }
 
-        // Extract from body first so numeric sender shortcodes in the notification title never shadow the real OTP.
-        if (cleanBody.isNotEmpty()) {
-            val bodyHasAuth = hasAuthContext(cleanBody) || hasAuthContext(cleanTitle)
-            if (bodyHasAuth) {
-                extractCodeFromText(cleanBody)?.let { code ->
-                    return OtpExtractionResult.Extracted(code = code, source = source)
-                }
+        val scrubbedBody = scrubNonOtpSpans(cleanBody)
+        val scrubbedTitle = scrubNonOtpSpans(cleanTitle)
+        val bodyAuth = hasAuthContext(scrubbedBody)
+        val titleAuth = hasAuthContext(scrubbedTitle)
+        val anyAuth = bodyAuth || titleAuth
+        if (!anyAuth) {
+            return OtpExtractionResult.Ignored
+        }
+
+        // 1. Prefer explicit OTP phrases in body, then in title (so explicit title OTPs beat stray body numbers).
+        if (scrubbedBody.isNotEmpty()) {
+            extractExplicitCode(scrubbedBody)?.let { code ->
+                return OtpExtractionResult.Extracted(code = code, source = source)
+            }
+        }
+        if (titleAuth && scrubbedTitle.isNotEmpty()) {
+            extractExplicitCode(scrubbedTitle)?.let { code ->
+                return OtpExtractionResult.Extracted(code = code, source = source)
             }
         }
 
-        // Fall back to title only when the title itself carries explicit authentication context.
-        if (cleanTitle.isNotEmpty() && hasAuthContext(cleanTitle)) {
-            extractCodeFromText(cleanTitle)?.let { code ->
+        // 2. Fall back to standalone candidates in body first so numeric sender shortcodes in title never shadow the OTP.
+        if (scrubbedBody.isNotEmpty()) {
+            extractFallbackCode(scrubbedBody)?.let { code ->
+                return OtpExtractionResult.Extracted(code = code, source = source)
+            }
+        }
+        if (titleAuth && scrubbedTitle.isNotEmpty()) {
+            extractFallbackCode(scrubbedTitle)?.let { code ->
                 return OtpExtractionResult.Extracted(code = code, source = source)
             }
         }
@@ -110,35 +134,41 @@ object OtpExtractor {
         return OtpExtractionResult.Ignored
     }
 
-    private fun hasAuthContext(text: String): Boolean {
-        if (text.isEmpty()) return false
-        if (nonAuthContextRegex.containsMatchIn(text) && !authContextRegex.containsMatchIn(text)) {
-            return false
-        }
-        return authContextRegex.containsMatchIn(text)
+    private fun hasAuthContext(scrubbed: String): Boolean {
+        if (scrubbed.isEmpty()) return false
+        return authContextRegex.containsMatchIn(scrubbed) || directCodePhraseRegex.containsMatchIn(scrubbed)
     }
 
-    private fun extractCodeFromText(text: String): String? {
-        // Strip URLs, phone numbers, currency amounts, and "card ending in 1234" before matching candidates.
-        val scrubbed = text
+    private fun scrubNonOtpSpans(text: String): String {
+        if (text.isEmpty()) return ""
+        return text
             .let { urlRegex.replace(it, " ") }
             .let { phoneRegex.replace(it, " ") }
             .let { moneyRegex.replace(it, " ") }
             .let { cardEndingRegex.replace(it, " ") }
+            .let { nonAuthCodeSpanRegex.replace(it, " ") }
+    }
 
+    private fun extractExplicitCode(scrubbed: String): String? {
         val candidate =
             googlePrefixedRegex.find(scrubbed)?.groupValues?.getOrNull(1)
                 ?: keywordBeforeCodeRegex.find(scrubbed)?.groupValues?.getOrNull(1)
                 ?: codeBeforeKeywordRegex.find(scrubbed)?.groupValues?.getOrNull(1)
-                ?: splitSixDigitRegex.find(scrubbed)?.let { it.groupValues[1] + it.groupValues[2] }
+        return normalizeCandidate(candidate, explicitMatch = true)
+    }
+
+    private fun extractFallbackCode(scrubbed: String): String? {
+        val candidate =
+            splitSixDigitRegex.find(scrubbed)?.let { it.groupValues[1] + it.groupValues[2] }
                 ?: pickBestStandaloneNumeric(scrubbed)
                 ?: standaloneAlphanumericRegex.find(scrubbed)?.groupValues?.getOrNull(1)
+        return normalizeCandidate(candidate, explicitMatch = false)
+    }
 
+    private fun normalizeCandidate(candidate: String?, explicitMatch: Boolean): String? {
         val normalized = candidate?.replace("-", "")?.replace(" ", "")?.trim() ?: return null
         if (!isValidCode(normalized)) return null
-        if (dateYearRegex.matches(normalized) && !keywordBeforeCodeRegex.containsMatchIn(scrubbed)) {
-            return null
-        }
+        if (!explicitMatch && dateYearRegex.matches(normalized)) return null
         return normalized
     }
 

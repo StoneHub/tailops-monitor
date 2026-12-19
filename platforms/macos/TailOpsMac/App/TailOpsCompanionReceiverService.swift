@@ -405,11 +405,13 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
             guard let code = event.code, TailOpsCompanionOTPValidator.isValidCode(code) else {
                 throw TailOpsCompanionReceiverError.invalidPayload
             }
-            guard clipboardWriter(code) else {
-                throw TailOpsCompanionReceiverError.clipboardUnavailable
-            }
+            let previousReplayRecords = replayRecords
             replayRecords.append(.init(messageID: event.messageID, expiresAt: event.expiresAt))
             try store.saveCompanionReplayRecords(replayRecords, at: now)
+            guard clipboardWriter(code) else {
+                try? store.saveCompanionReplayRecords(previousReplayRecords, at: now)
+                throw TailOpsCompanionReceiverError.clipboardUnavailable
+            }
             let lastEvent = TailOpsCompanionLastEvent(
                 kind: event.kind.rawValue,
                 source: sourceLabel,

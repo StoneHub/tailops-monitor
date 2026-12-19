@@ -124,4 +124,51 @@ class TailOpsCompanionCryptoTest {
         assertFalse(TailnetAddressValidator.isTailnetHost("ts.net"))
         assertFalse(TailnetAddressValidator.isTailnetHost("bad.ts.net/path"))
     }
+
+    @Test
+    fun distinguishesTailscaleVpnFromGenericCgnatVpn() {
+        val cgnatAddr = java.net.InetAddress.getByName("100.64.10.2")
+        val ulaAddr = java.net.InetAddress.getByName("fd7a:115c:a1e0::1234")
+        val magicDns = java.net.InetAddress.getByName("100.100.100.100")
+        val publicDns = java.net.InetAddress.getByName("8.8.8.8")
+        val lanAddr = java.net.InetAddress.getByName("10.8.0.2")
+
+        assertTrue(
+            TailnetAddressValidator.isTailscaleVpnLink(
+                linkAddresses = listOf(cgnatAddr, ulaAddr),
+                dnsServers = listOf(publicDns),
+                domains = null
+            )
+        )
+        assertTrue(
+            TailnetAddressValidator.isTailscaleVpnLink(
+                linkAddresses = listOf(cgnatAddr),
+                dnsServers = listOf(magicDns),
+                domains = null
+            )
+        )
+        assertTrue(
+            TailnetAddressValidator.isTailscaleVpnLink(
+                linkAddresses = listOf(cgnatAddr),
+                dnsServers = listOf(publicDns),
+                domains = "tail1234.ts.net"
+            )
+        )
+        // Generic VPN using CGNAT without any Tailscale marker must fail closed.
+        assertFalse(
+            TailnetAddressValidator.isTailscaleVpnLink(
+                linkAddresses = listOf(cgnatAddr),
+                dnsServers = listOf(publicDns),
+                domains = "corp.internal"
+            )
+        )
+        // Non-tailnet link address fails closed even if DNS looks spoofed.
+        assertFalse(
+            TailnetAddressValidator.isTailscaleVpnLink(
+                linkAddresses = listOf(lanAddr),
+                dnsServers = listOf(magicDns),
+                domains = "tail1234.ts.net"
+            )
+        )
+    }
 }

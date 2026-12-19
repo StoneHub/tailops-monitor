@@ -4,8 +4,6 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -41,7 +39,7 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         if (!PairingStore.isForwardingEnabled(this)) return
-        if (!PairingStore.hasPairing(this)) return
+        val capturedPairingID = PairingStore.currentPairingID(this) ?: return
 
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -73,35 +71,44 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
             is OtpExtractionResult.Extracted -> {
                 val appContext = applicationContext
                 serviceScope.launch {
+                    if (!PairingStore.isForwardingEnabled(appContext)) return@launch
                     val pairedMac = PairingStore.loadPairing(appContext) ?: return@launch
+                    if (pairedMac.pairingID != capturedPairingID) return@launch
                     if (!deduplicator.tryBegin(pairedMac.pairingID, result.code, result.source)) return@launch
-                    when (val sent = TailOpsCompanionClient.sendOtp(appContext, pairedMac, result.code, result.source)) {
-                        is CompanionSendResult.Delivered -> {
-                            deduplicator.markDelivered(pairedMac.pairingID, result.code, result.source)
-                            PairingStore.clearRedactionWarning(appContext)
-                            PairingStore.appendActivity(
-                                appContext,
-                                CompanionActivityEntry(
-                                    timestampMillis = System.currentTimeMillis(),
-                                    kind = "otp",
-                                    source = result.source,
-                                    status = "Copied on ${pairedMac.name}",
-                                    succeeded = true
+                    var delivered = false
+                    try {
+                        when (val sent = TailOpsCompanionClient.sendOtp(appContext, pairedMac, result.code, result.source)) {
+                            is CompanionSendResult.Delivered -> {
+                                delivered = true
+                                deduplicator.markDelivered(pairedMac.pairingID, result.code, result.source)
+                                PairingStore.clearRedactionWarning(appContext)
+                                PairingStore.appendActivity(
+                                    appContext,
+                                    CompanionActivityEntry(
+                                        timestampMillis = System.currentTimeMillis(),
+                                        kind = "otp",
+                                        source = result.source,
+                                        status = "Copied on ${pairedMac.name}",
+                                        succeeded = true
+                                    )
                                 )
-                            )
+                            }
+                            is CompanionSendResult.Failed -> {
+                                PairingStore.appendActivity(
+                                    appContext,
+                                    CompanionActivityEntry(
+                                        timestampMillis = System.currentTimeMillis(),
+                                        kind = "otp",
+                                        source = result.source,
+                                        status = sent.reason,
+                                        succeeded = false
+                                    )
+                                )
+                            }
                         }
-                        is CompanionSendResult.Failed -> {
+                    } finally {
+                        if (!delivered) {
                             deduplicator.markFailed(pairedMac.pairingID, result.code, result.source)
-                            PairingStore.appendActivity(
-                                appContext,
-                                CompanionActivityEntry(
-                                    timestampMillis = System.currentTimeMillis(),
-                                    kind = "otp",
-                                    source = result.source,
-                                    status = sent.reason,
-                                    succeeded = false
-                                )
-                            )
                         }
                     }
                 }
@@ -134,19 +141,8 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        fun isVpnActive(context: Context): Boolean {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return false
-            val activeCaps = cm.getNetworkCapabilities(cm.activeNetwork)
-            if (activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-                return true
-            }
-            @Suppress("DEPRECATION")
-            return cm.allNetworks.any { network ->
-                val caps = cm.getNetworkCapabilities(network)
-                caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            }
-        }
+        fun isVpnActive(context: Context): Boolean =
+            TailOpsCompanionClient.findActiveTailscaleVpnNetwork(context) != null
 
         /**
          * Returns true when Android 15+ sensitive notification redaction is explicitly bypassed
