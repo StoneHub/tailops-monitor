@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">TailOps</string>
+    <string name="notification_listener_label">TailOps OTP Forwarding</string>
+</resources>

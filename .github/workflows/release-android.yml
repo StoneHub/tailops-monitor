@@ -1,0 +1,25 @@
+# Releases the TailOps Android companion app (platforms/android/) only.
+# Tag a commit android-vX.Y.Z matching versionName in platforms/android/app/build.gradle.kts
+# with a higher versionCode to publish a signed APK as a GitHub release for F-Droid.
+# Mac v* tags never trigger this workflow, and Android releases are not marked "latest".
+name: Release Android app
+
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/release-android.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: StoneHub/fdroid/.github/workflows/android-release.yml@main
+    with:
+      cert-sha256: e9d06b9c3cda07e4e6e12eccf410d941ce0f37b62ede00d0b09943a358a4cd3f
+      project-dir: platforms/android
+      tag-prefix: android-v
+      asset-name: tailops-android-companion
+    secrets: inherit

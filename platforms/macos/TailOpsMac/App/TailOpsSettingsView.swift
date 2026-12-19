@@ -9,12 +9,13 @@ struct TailOpsSettingsView: View {
     @StateObject private var preferencesModel: TailOpsPreferencesModel
     @State private var importExportText = ""
     @State private var showsJSONEditor = false
-    @State private var selectedSection: SettingsSection = .general
+    @State private var selectedSection: SettingsSection
     @State private var selectedHostID: EditableHostActions.ID?
 
-    private enum SettingsSection: String, CaseIterable, Identifiable {
+    enum SettingsSection: String, CaseIterable, Identifiable {
         case general = "General"
         case hostActions = "Host Actions"
+        case companion = "Companion"
 
         var id: Self { self }
 
@@ -24,16 +25,20 @@ struct TailOpsSettingsView: View {
                 return "gearshape"
             case .hostActions:
                 return "terminal"
+            case .companion:
+                return "iphone.and.arrow.forward"
             }
         }
     }
 
     init(
         model: TailOpsActionSettingsModel = TailOpsActionSettingsModel(),
-        preferencesModel: TailOpsPreferencesModel = TailOpsPreferencesModel()
+        preferencesModel: TailOpsPreferencesModel = TailOpsPreferencesModel(),
+        initialSection: SettingsSection = .general
     ) {
         _model = StateObject(wrappedValue: model)
         _preferencesModel = StateObject(wrappedValue: preferencesModel)
+        _selectedSection = State(initialValue: initialSection)
     }
 
     var body: some View {
@@ -47,6 +52,8 @@ struct TailOpsSettingsView: View {
                 generalContent
             case .hostActions:
                 hostActionsContent
+            case .companion:
+                TailOpsCompanionSettingsView()
             }
         }
         .frame(minWidth: 820, minHeight: 560)
@@ -55,6 +62,9 @@ struct TailOpsSettingsView: View {
             if selectedHostID == nil {
                 selectedHostID = model.hostActions.first?.id
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tailOpsOpenCompanionSettings)) { _ in
+            selectedSection = .companion
         }
     }
 

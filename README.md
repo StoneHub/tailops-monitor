@@ -10,6 +10,7 @@ TailOps is a macOS-first Tailscale companion. The supported product is the Widge
 | Linux `tailopsd` CLI | Platform project | Versioned read-only observation contract; package, host, install, runtime, and Fleet transport are separate checks |
 | Taildrop Finder Service | Supported same-account transfer path | Requires the local Tailscale CLI and a reachable destination |
 | Magic Wormhole | Interactive cross-account transfer path | Requires the external `wormhole` CLI and both participants to be present |
+| Android Companion (OTP) | Tailnet-only companion app (`platforms/android/`) | On-device OTP extraction, AES-256-GCM over Tailscale, Keychain/Keystore secrets, F-Droid release (`android-v*`) |
 
 TailOps is the live operational client for Monroe's Fleet. The separate private Fleet repository owns durable identity, desired state, runbooks, and dated evidence. TailOps does not import that inventory or treat it as live health. See [ADR-0002](docs/adr/0002-fleet-integration.md).
 
@@ -17,6 +18,7 @@ TailOps is the live operational client for Monroe's Fleet. The separate private 
 
 ```text
 platforms/macos/TailOpsMac/       Native app, widget, shared state, intents, and Swift tests
+platforms/android/                Android companion app (`dev.tailops.companion`) for OTP forwarding
 platforms/linux/tailopsd/         Read-only Linux Fleet observation CLI and contract tests
 docs/                             Current agent guidance, architecture decisions, and history
 ```
@@ -119,6 +121,18 @@ Use Magic Wormhole for interactive cross-account transfers. Pairing secrets stay
 The pending-notice client routes to the configured Tailnet node. The receiver listens only after a contact is paired, drops connections from outside the Tailscale address ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), and validates pairing ID, Keychain secret, HMAC, expiry, replay state, and bounded request structure. It does not tie the source address to the specific paired node.
 
 Current Wormhole follow-up work remains in [the file-send upgrade plan](docs/superpowers/plans/2026-07-03-tailops-file-send-upgrade.html).
+
+## Android companion (OTP forwarding)
+
+Open **Settings → Companion** (or `tailops://companion`) on macOS to enable the tailnet-only companion receiver (`POST /companion/v1/event`, default port `39118`) and generate a pairing QR code or link (`tailops://pair?...`).
+
+The Android companion app (`platforms/android/`, applicationId `dev.tailops.companion`) pairs once via QR or link, wraps its pairing secret in Android Keystore, extracts verification codes locally inside `NotificationListenerService` so message bodies never leave the phone, and sends AES-256-GCM encrypted events directly over Tailscale. TailOps on macOS binds only to Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), verifies replay protection and expiry, writes the code to the clipboard, and posts an optional code-free notification without persisting the code on disk.
+
+On Android 15+, if the OS redacts sensitive OTP notification text, run:
+
+```bash
+adb shell appops set dev.tailops.companion RECEIVE_SENSITIVE_NOTIFICATIONS allow
+```
 
 ## Validation gates
 
