@@ -250,6 +250,16 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
         XCTAssertEqual(try TailOpsCompanionReceiverService.expectedRequestLength(validWithCharset), validWithCharset.count)
     }
 
+    func testListenerParametersEnableLocalEndpointReuseForDualStackTailnetBinding() throws {
+        let port = try XCTUnwrap(TailOpsCompanionReceiverService.port(from: 39118))
+        let parameters = TailOpsCompanionReceiverService.listenerParameters(
+            host: .init("100.70.142.75"),
+            port: port
+        )
+        XCTAssertTrue(parameters.allowLocalEndpointReuse)
+        XCTAssertEqual(parameters.requiredLocalEndpoint, .hostPort(host: .init("100.70.142.75"), port: port))
+    }
+
     @MainActor
     func testSettingsModelGeneratesRotatesAndUnpairs() throws {
         let root = temporaryRoot()

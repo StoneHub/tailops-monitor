@@ -108,6 +108,7 @@ final class TailOpsWormholePendingSignalServer: @unchecked Sendable {
         for host in hosts {
             do {
                 let parameters = NWParameters.tcp
+                parameters.allowLocalEndpointReuse = true
                 parameters.requiredLocalEndpoint = .hostPort(host: host, port: port)
                 let listener = try NWListener(using: parameters)
                 listener.stateUpdateHandler = { [weak self, weak listener] state in
