@@ -274,7 +274,7 @@ private fun TailOpsCompanionScreen(
                         actionBusy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                TailOpsCompanionClient.sendPing(pairedMac)
+                                TailOpsCompanionClient.sendPing(context, pairedMac)
                             }
                             actionBusy = false
                             when (result) {
@@ -315,6 +315,7 @@ private fun TailOpsCompanionScreen(
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 TailOpsCompanionClient.sendOtp(
+                                    context = context,
                                     pairedMac = pairedMac,
                                     code = testCode,
                                     source = "TailOps Test",

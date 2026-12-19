@@ -29,7 +29,7 @@ object OtpExtractor {
             "verification\\s+code|security\\s+code|login\\s+code|sign[-\\s]?in\\s+code|" +
             "passcode|one[-\\s]?time\\s+(?:code|passcode|password|pin)|" +
             "otp|2fa|mfa|two[-\\s]?factor|multi[-\\s]?factor|" +
-            "auth(?:entication)?\\s+code|confirmation\\s+code|confirm(?:ation)?\\s+code|" +
+            "auth(?:entication)?\\s+code|confirmation\\s+code|" +
             "access\\s+code|temporary\\s+(?:code|pin|password)|" +
             "verify\\s+(?:your|this|identity|account|login|phone|email|number)|" +
             "to\\s+verify|to\\s+confirm|to\\s+sign\\s+in|to\\s+log\\s+in|" +
@@ -40,11 +40,8 @@ object OtpExtractor {
         RegexOption.IGNORE_CASE
     )
 
-    // Broader fallback context when the message explicitly says "code is 123456" / "code: 123456" / "123456 is your code".
-    private val directCodePhraseRegex = Regex(
-        "(?:\\b(?:code|pin|otp|passcode)\\s*(?:is|:|=|#|-)?\\s*(?:G-)?\\d{3}[-\\s]?\\d{3}\\b|" +
-            "\\b(?:code|pin|otp|passcode)\\s*(?:is|:|=|#|-)?\\s*[A-Z0-9]{4,10}\\b|" +
-            "\\b(?:G-)?\\d{4,8}\\s+is\\s+your\\s+(?:[a-z]+\\s+){0,3}(?:code|pin|otp|passcode)\\b)",
+    private val nonAuthContextRegex = Regex(
+        "\\b(?:zip|postal|area|discount|promo|coupon|referral|gift|order|tracking|dress|error|status|color|bar|qr|source)\\s+code\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -53,16 +50,16 @@ object OtpExtractor {
     private val keywordBeforeCodeRegex = Regex(
         "(?:verification\\s+code|security\\s+code|login\\s+code|sign[-\\s]?in\\s+code|" +
             "one[-\\s]?time\\s+(?:code|passcode|password|pin)|passcode|otp|pin|code)" +
-            "\\s*(?:is|:|=|#|-)?\\s*(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8}|(?=[A-Za-z0-9]*\\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{5,10})\\b",
+            "\\s*(?:is|:|=|#|-)?\\s*(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8}|(?=[A-Za-z0-9]*\\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{5,10})(?![A-Za-z0-9])",
         RegexOption.IGNORE_CASE
     )
     private val codeBeforeKeywordRegex = Regex(
-        "\\b(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+(?:is\\s+your|is\\s+the)\\s+(?:[A-Za-z0-9-]+\\s+){0,3}(?:code|passcode|otp|pin)\\b",
+        "(?<![A-Za-z0-9])(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+(?:is\\s+your|is\\s+the)\\s+(?:[A-Za-z0-9-]+\\s+){0,3}(?:verification|security|login|sign[-\\s]?in|one[-\\s]?time|passcode|otp|auth(?:entication)?|confirmation)\\s*(?:code|passcode|otp|pin)?\\b",
         RegexOption.IGNORE_CASE
     )
-    private val splitSixDigitRegex = Regex("\\b(\\d{3})[-\\s](\\d{3})\\b")
-    private val standaloneNumericRegex = Regex("(?<![\\$\\+\\.\\d-])(\\d{4,8})(?!(?:\\.\\d|[\\d-]))")
-    private val standaloneAlphanumericRegex = Regex("\\b(?=[A-Z0-9]*\\d)(?=[A-Z0-9]*[A-Z])([A-Z0-9]{6,10})\\b")
+    private val splitSixDigitRegex = Regex("(?<![A-Za-z0-9])(\\d{3})[-\\s](\\d{3})(?![A-Za-z0-9])")
+    private val standaloneNumericRegex = Regex("(?<![A-Za-z0-9\\$\\+\\.\\-])(\\d{4,8})(?!(?:\\.\\d|[A-Za-z0-9\\-]))")
+    private val standaloneAlphanumericRegex = Regex("(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\\d)(?=[A-Za-z0-9]*[A-Za-z])([A-Za-z0-9]{6,10})(?![A-Za-z0-9])")
 
     private val urlRegex = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
     private val phoneRegex = Regex("(?:\\+?\\d{1,2}[-\\s.]?)?(?:\\(\\d{3}\\)|\\d{3})[-\\s.]\\d{3}[-\\s.]\\d{4}\\b")
@@ -77,7 +74,8 @@ object OtpExtractor {
     ): OtpExtractionResult {
         val cleanTitle = title?.trim().orEmpty()
         val cleanBody = body?.trim().orEmpty()
-        val source = sanitizeSource(cleanTitle.ifEmpty { fallbackSource })
+        // Always use originating app label so notification content (which may contain an OTP) never leaks as metadata.
+        val source = sanitizeSource(fallbackSource)
 
         if (cleanBody.isEmpty() && cleanTitle.isEmpty()) {
             return OtpExtractionResult.Ignored
@@ -92,20 +90,37 @@ object OtpExtractor {
             return OtpExtractionResult.Ignored
         }
 
-        val combined = if (cleanTitle.isNotEmpty() && cleanBody.isNotEmpty()) {
-            "$cleanTitle\n$cleanBody"
-        } else {
-            cleanBody.ifEmpty { cleanTitle }
+        // Extract from body first so numeric sender shortcodes in the notification title never shadow the real OTP.
+        if (cleanBody.isNotEmpty()) {
+            val bodyHasAuth = hasAuthContext(cleanBody) || hasAuthContext(cleanTitle)
+            if (bodyHasAuth) {
+                extractCodeFromText(cleanBody)?.let { code ->
+                    return OtpExtractionResult.Extracted(code = code, source = source)
+                }
+            }
         }
 
-        val hasAuthContext = authContextRegex.containsMatchIn(combined) ||
-            directCodePhraseRegex.containsMatchIn(combined)
-        if (!hasAuthContext) {
-            return OtpExtractionResult.Ignored
+        // Fall back to title only when the title itself carries explicit authentication context.
+        if (cleanTitle.isNotEmpty() && hasAuthContext(cleanTitle)) {
+            extractCodeFromText(cleanTitle)?.let { code ->
+                return OtpExtractionResult.Extracted(code = code, source = source)
+            }
         }
 
+        return OtpExtractionResult.Ignored
+    }
+
+    private fun hasAuthContext(text: String): Boolean {
+        if (text.isEmpty()) return false
+        if (nonAuthContextRegex.containsMatchIn(text) && !authContextRegex.containsMatchIn(text)) {
+            return false
+        }
+        return authContextRegex.containsMatchIn(text)
+    }
+
+    private fun extractCodeFromText(text: String): String? {
         // Strip URLs, phone numbers, currency amounts, and "card ending in 1234" before matching candidates.
-        val scrubbed = combined
+        val scrubbed = text
             .let { urlRegex.replace(it, " ") }
             .let { phoneRegex.replace(it, " ") }
             .let { moneyRegex.replace(it, " ") }
@@ -119,13 +134,12 @@ object OtpExtractor {
                 ?: pickBestStandaloneNumeric(scrubbed)
                 ?: standaloneAlphanumericRegex.find(scrubbed)?.groupValues?.getOrNull(1)
 
-        val normalized = candidate?.replace("-", "")?.replace(" ", "")?.trim() ?: return OtpExtractionResult.Ignored
-        if (!isValidCode(normalized)) return OtpExtractionResult.Ignored
+        val normalized = candidate?.replace("-", "")?.replace(" ", "")?.trim() ?: return null
+        if (!isValidCode(normalized)) return null
         if (dateYearRegex.matches(normalized) && !keywordBeforeCodeRegex.containsMatchIn(scrubbed)) {
-            return OtpExtractionResult.Ignored
+            return null
         }
-
-        return OtpExtractionResult.Extracted(code = normalized, source = source)
+        return normalized
     }
 
     private fun pickBestStandaloneNumeric(text: String): String? {
@@ -167,27 +181,46 @@ class OtpDeduplicator(
     private val windowMillis: Long = 90_000L,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
-    private val recentHashes = LinkedHashMap<String, Long>()
+    private val inFlight = LinkedHashSet<String>()
+    private val delivered = LinkedHashMap<String, Long>()
 
     @Synchronized
-    fun shouldProcess(code: String, source: String): Boolean {
+    fun tryBegin(pairingID: String, code: String, source: String): Boolean {
         val now = clock()
         prune(now)
-        val digest = hash("$source\u0000$code")
-        val previous = recentHashes[digest]
+        val digest = key(pairingID, code, source)
+        if (inFlight.contains(digest)) return false
+        val previous = delivered[digest]
         if (previous != null && now - previous < windowMillis) {
             return false
         }
-        recentHashes[digest] = now
-        if (recentHashes.size > 64) {
-            val oldestKey = recentHashes.keys.firstOrNull()
-            if (oldestKey != null) recentHashes.remove(oldestKey)
-        }
+        inFlight.add(digest)
         return true
     }
 
+    @Synchronized
+    fun markDelivered(pairingID: String, code: String, source: String) {
+        val now = clock()
+        prune(now)
+        val digest = key(pairingID, code, source)
+        inFlight.remove(digest)
+        delivered[digest] = now
+        if (delivered.size > 64) {
+            val oldestKey = delivered.keys.firstOrNull()
+            if (oldestKey != null) delivered.remove(oldestKey)
+        }
+    }
+
+    @Synchronized
+    fun markFailed(pairingID: String, code: String, source: String) {
+        inFlight.remove(key(pairingID, code, source))
+    }
+
+    private fun key(pairingID: String, code: String, source: String): String =
+        hash("$pairingID\u0000$source\u0000$code")
+
     private fun prune(now: Long) {
-        val iterator = recentHashes.entries.iterator()
+        val iterator = delivered.entries.iterator()
         while (iterator.hasNext()) {
             if (now - iterator.next().value >= windowMillis) {
                 iterator.remove()

@@ -26,7 +26,7 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
         let service = TailOpsCompanionReceiverService(
             store: store,
             secretStore: InMemoryCompanionSecretStore(secrets: [pairingID: secret]),
-            clipboardWriter: { recorder.clipboardValues.append($0) },
+            clipboardWriter: { recorder.clipboardValues.append($0); return true },
             notifier: { source, isTest in recorder.notifications.append((source, isTest)) }
         )
 
@@ -60,6 +60,43 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertFalse(text.contains("482910"), "Secret OTP code leaked into \(file.lastPathComponent)")
         }
+    }
+
+    func testFailedClipboardWriteRejectsAndDoesNotRecordReplayOrNotify() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SharedSnapshotStore(baseURLs: [root])
+        try store.saveCompanionConfiguration(
+            TailOpsCompanionConfiguration(
+                isEnabled: true,
+                port: 39118,
+                pairingID: pairingID,
+                copyNotificationsEnabled: true
+            )
+        )
+        let recorder = CaptureBox()
+        let service = TailOpsCompanionReceiverService(
+            store: store,
+            secretStore: InMemoryCompanionSecretStore(secrets: [pairingID: secret]),
+            clipboardWriter: { _ in false },
+            notifier: { source, isTest in recorder.notifications.append((source, isTest)) }
+        )
+
+        let event = TailOpsCompanionEvent(
+            kind: .otp,
+            messageID: "dddddddd-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+            code: "482910",
+            source: "Messages",
+            isTest: false,
+            sentAt: now,
+            expiresAt: now.addingTimeInterval(60)
+        )
+        XCTAssertThrowsError(try service.accept(try makeRequest(event: event), now: now)) { error in
+            XCTAssertEqual(error as? TailOpsCompanionReceiverError, .clipboardUnavailable)
+        }
+        XCTAssertTrue(recorder.notifications.isEmpty)
+        XCTAssertTrue(try store.loadCompanionReplayRecords(at: now).isEmpty)
+        XCTAssertNil(try store.loadCompanionLastEvent())
     }
 
     func testReplayIsRejected() throws {
@@ -218,7 +255,7 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
         let service = TailOpsCompanionReceiverService(
             store: store,
             secretStore: InMemoryCompanionSecretStore(secrets: [pairingID: secret]),
-            clipboardWriter: { recorder.clipboardValues.append($0) },
+            clipboardWriter: { recorder.clipboardValues.append($0); return true },
             notifier: { source, isTest in recorder.notifications.append((source, isTest)) }
         )
         return (service, root, recorder)

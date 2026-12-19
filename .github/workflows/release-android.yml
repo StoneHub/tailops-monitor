@@ -8,8 +8,6 @@ on:
   push:
     tags: ["android-v*"]
   workflow_dispatch:
-  pull_request:
-    paths: [".github/workflows/release-android.yml"]
 
 permissions:
   contents: write
@@ -22,4 +20,8 @@ jobs:
       project-dir: platforms/android
       tag-prefix: android-v
       asset-name: tailops-android-companion
-    secrets: inherit
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

@@ -31,6 +31,7 @@ enum TailOpsCompanionReceiverError: Error, Equatable, Sendable {
     case invalidPayload
     case invalidTime
     case replay
+    case clipboardUnavailable
 
     var httpStatus: String {
         switch self {
@@ -48,6 +49,8 @@ enum TailOpsCompanionReceiverError: Error, Equatable, Sendable {
             return "400 Bad Request"
         case .replay:
             return "409 Conflict"
+        case .clipboardUnavailable:
+            return "500 Internal Server Error"
         }
     }
 }
@@ -65,7 +68,7 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
     static let maxEventLifetimeSeconds: TimeInterval = 180
     static let maxSourceBytes = 128
 
-    typealias ClipboardWriter = @Sendable (String) -> Void
+    typealias ClipboardWriter = @Sendable (String) -> Bool
     typealias CodeFreeNotifier = @Sendable (_ source: String, _ isTest: Bool) -> Void
 
     private let queue = DispatchQueue(label: "dev.tailops.monitor.companion-receiver")
@@ -402,9 +405,11 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
             guard let code = event.code, TailOpsCompanionOTPValidator.isValidCode(code) else {
                 throw TailOpsCompanionReceiverError.invalidPayload
             }
+            guard clipboardWriter(code) else {
+                throw TailOpsCompanionReceiverError.clipboardUnavailable
+            }
             replayRecords.append(.init(messageID: event.messageID, expiresAt: event.expiresAt))
             try store.saveCompanionReplayRecords(replayRecords, at: now)
-            clipboardWriter(code)
             let lastEvent = TailOpsCompanionLastEvent(
                 kind: event.kind.rawValue,
                 source: sourceLabel,
@@ -508,11 +513,26 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
         return length
     }
 
+    static let transientPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    static let concealedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+    @MainActor
+    static func writeConcealedClipboard(_ value: String) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(value, forType: .string)
+        item.setData(Data(), forType: transientPasteboardType)
+        item.setData(Data(), forType: concealedPasteboardType)
+        let pasteboard = NSPasteboard.general
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        return pasteboard.writeObjects([item])
+    }
+
     static let defaultClipboardWriter: ClipboardWriter = { code in
-        DispatchQueue.main.async {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(code, forType: .string)
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { writeConcealedClipboard(code) }
+        }
+        return DispatchQueue.main.sync {
+            MainActor.assumeIsolated { writeConcealedClipboard(code) }
         }
     }
 
@@ -706,9 +726,10 @@ final class TailOpsCompanionSettingsModel: ObservableObject {
             errorMessage = "Tailscale address unavailable for pairing link."
             return
         }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(link, forType: .string)
+        guard TailOpsCompanionReceiverService.writeConcealedClipboard(link) else {
+            errorMessage = "Could not copy pairing link to clipboard."
+            return
+        }
         didCopyPairingLink = true
         Task {
             try? await Task.sleep(for: .seconds(2))

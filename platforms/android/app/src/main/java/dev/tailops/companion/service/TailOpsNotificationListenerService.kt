@@ -41,7 +41,7 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         if (!PairingStore.isForwardingEnabled(this)) return
-        val pairedMac = PairingStore.loadPairing(this) ?: return
+        if (!PairingStore.hasPairing(this)) return
 
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -71,11 +71,13 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
                 )
             }
             is OtpExtractionResult.Extracted -> {
-                if (!deduplicator.shouldProcess(result.code, result.source)) return
                 val appContext = applicationContext
                 serviceScope.launch {
-                    when (val sent = TailOpsCompanionClient.sendOtp(pairedMac, result.code, result.source)) {
+                    val pairedMac = PairingStore.loadPairing(appContext) ?: return@launch
+                    if (!deduplicator.tryBegin(pairedMac.pairingID, result.code, result.source)) return@launch
+                    when (val sent = TailOpsCompanionClient.sendOtp(appContext, pairedMac, result.code, result.source)) {
                         is CompanionSendResult.Delivered -> {
+                            deduplicator.markDelivered(pairedMac.pairingID, result.code, result.source)
                             PairingStore.clearRedactionWarning(appContext)
                             PairingStore.appendActivity(
                                 appContext,
@@ -89,6 +91,7 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
                             )
                         }
                         is CompanionSendResult.Failed -> {
+                            deduplicator.markFailed(pairedMac.pairingID, result.code, result.source)
                             PairingStore.appendActivity(
                                 appContext,
                                 CompanionActivityEntry(

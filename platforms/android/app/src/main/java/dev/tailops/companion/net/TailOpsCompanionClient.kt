@@ -1,5 +1,9 @@
 package dev.tailops.companion.net
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import dev.tailops.companion.protocol.CompanionAcknowledgement
 import dev.tailops.companion.protocol.CompanionEvent
 import dev.tailops.companion.protocol.CompanionEventKind
@@ -8,7 +12,9 @@ import dev.tailops.companion.protocol.TailnetAddressValidator
 import dev.tailops.companion.storage.PairedMac
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -25,6 +31,7 @@ object TailOpsCompanionClient {
     private const val DEFAULT_TTL_SECONDS = 90L
 
     fun sendOtp(
+        context: Context,
         pairedMac: PairedMac,
         code: String,
         source: String,
@@ -40,10 +47,10 @@ object TailOpsCompanionClient {
             sentAt = now,
             expiresAt = now.plusSeconds(DEFAULT_TTL_SECONDS)
         )
-        return sendEvent(pairedMac, event)
+        return sendEvent(context, pairedMac, event)
     }
 
-    fun sendPing(pairedMac: PairedMac): CompanionSendResult {
+    fun sendPing(context: Context, pairedMac: PairedMac): CompanionSendResult {
         val now = Instant.now()
         val event = CompanionEvent(
             kind = CompanionEventKind.PING,
@@ -53,17 +60,28 @@ object TailOpsCompanionClient {
             sentAt = now,
             expiresAt = now.plusSeconds(DEFAULT_TTL_SECONDS)
         )
-        return sendEvent(pairedMac, event)
+        return sendEvent(context, pairedMac, event)
     }
 
-    fun sendEvent(pairedMac: PairedMac, event: CompanionEvent): CompanionSendResult {
+    fun sendEvent(context: Context, pairedMac: PairedMac, event: CompanionEvent): CompanionSendResult {
         if (!TailnetAddressValidator.isTailnetHost(pairedMac.host)) {
             return CompanionSendResult.Failed("Refused non-Tailscale destination host.")
         }
 
-        val resolved = runCatching { InetAddress.getAllByName(pairedMac.host) }.getOrNull()
+        val vpnNetwork = findActiveVpnNetwork(context)
+            ?: return CompanionSendResult.Failed("Tailscale VPN is not active.")
+
+        val resolved = runCatching { vpnNetwork.getAllByName(pairedMac.host) }.getOrNull()
         if (resolved.isNullOrEmpty() || resolved.any { !TailnetAddressValidator.isTailnetInetAddress(it) }) {
             return CompanionSendResult.Failed("Mac host did not resolve to a Tailscale address.")
+        }
+
+        // Pin the connection directly to a validated numeric tailnet IP to prevent DNS rebinding.
+        val pinnedAddress = resolved.firstOrNull { it is Inet4Address } ?: resolved.first()
+        val pinnedHostLiteral = pinnedAddress.hostAddress?.substringBefore('%')
+            ?: return CompanionSendResult.Failed("Mac address unavailable.")
+        if (!TailnetAddressValidator.isTailnetHost(pinnedHostLiteral)) {
+            return CompanionSendResult.Failed("Resolved address is outside Tailscale range.")
         }
 
         val envelope = runCatching {
@@ -77,17 +95,18 @@ object TailOpsCompanionClient {
         }
 
         val bodyBytes = envelope.toJsonString().toByteArray(StandardCharsets.UTF_8)
-        val urlHost = TailnetAddressValidator.formatUrlHost(pairedMac.host)
+        val urlHost = TailnetAddressValidator.formatUrlHost(pinnedHostLiteral)
         val url = URL("http://$urlHost:${pairedMac.port}/companion/v1/event")
 
         var connection: HttpURLConnection? = null
         return try {
-            connection = (url.openConnection() as HttpURLConnection).apply {
+            connection = (vpnNetwork.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 doOutput = true
                 useCaches = false
+                instanceFollowRedirects = false
                 setFixedLengthStreamingMode(bodyBytes.size)
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Connection", "close")
@@ -122,6 +141,19 @@ object TailOpsCompanionClient {
             CompanionSendResult.Failed("Mac unreachable over Tailscale (${e.javaClass.simpleName}).")
         } finally {
             connection?.disconnect()
+        }
+    }
+
+    fun findActiveVpnNetwork(context: Context): Network? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        val active = cm.activeNetwork
+        if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+            return active
+        }
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.firstOrNull { network ->
+            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
     }
 }
