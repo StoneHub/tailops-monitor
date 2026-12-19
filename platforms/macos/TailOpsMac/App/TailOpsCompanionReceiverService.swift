@@ -171,8 +171,7 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
         var started: [NWListener] = []
         for host in hosts {
             do {
-                let parameters = NWParameters.tcp
-                parameters.requiredLocalEndpoint = .hostPort(host: host, port: port)
+                let parameters = Self.listenerParameters(host: host, port: port)
                 let listener = try NWListener(using: parameters)
                 listener.stateUpdateHandler = { [weak self, weak listener] state in
                     guard let self, let listener else { return }
@@ -253,6 +252,14 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
         }
         pendingRetry = work
         queue.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    static func listenerParameters(host: NWEndpoint.Host, port: NWEndpoint.Port) -> NWParameters {
+        let parameters = NWParameters.tcp
+        // Required on macOS so IPv4 and IPv6 listeners can bind the same port on the Tailscale utun interface.
+        parameters.allowLocalEndpointReuse = true
+        parameters.requiredLocalEndpoint = .hostPort(host: host, port: port)
+        return parameters
     }
 
     static func cleanedHostString(_ host: NWEndpoint.Host) -> String {
