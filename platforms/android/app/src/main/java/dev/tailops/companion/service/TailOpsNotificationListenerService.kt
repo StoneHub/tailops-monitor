@@ -71,9 +71,7 @@ class TailOpsNotificationListenerService : NotificationListenerService() {
             is OtpExtractionResult.Extracted -> {
                 val appContext = applicationContext
                 serviceScope.launch {
-                    if (!PairingStore.isForwardingEnabled(appContext)) return@launch
-                    val pairedMac = PairingStore.loadPairing(appContext) ?: return@launch
-                    if (pairedMac.pairingID != capturedPairingID) return@launch
+                    val pairedMac = PairingStore.loadActivePairing(appContext, capturedPairingID) ?: return@launch
                     if (!deduplicator.tryBegin(pairedMac.pairingID, result.code, result.source)) return@launch
                     var delivered = false
                     try {

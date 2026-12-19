@@ -75,10 +75,15 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
             )
         )
         let recorder = CaptureBox()
+        let shouldSucceed = ClipboardToggle(succeed: false)
         let service = TailOpsCompanionReceiverService(
             store: store,
             secretStore: InMemoryCompanionSecretStore(secrets: [pairingID: secret]),
-            clipboardWriter: { _ in false },
+            clipboardWriter: { code in
+                guard shouldSucceed.isEnabled else { return false }
+                recorder.clipboardValues.append(code)
+                return true
+            },
             notifier: { source, isTest in recorder.notifications.append((source, isTest)) }
         )
 
@@ -91,12 +96,19 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
             sentAt: now,
             expiresAt: now.addingTimeInterval(60)
         )
-        XCTAssertThrowsError(try service.accept(try makeRequest(event: event), now: now)) { error in
+        let req = try makeRequest(event: event)
+        XCTAssertThrowsError(try service.accept(req, now: now)) { error in
             XCTAssertEqual(error as? TailOpsCompanionReceiverError, .clipboardUnavailable)
         }
         XCTAssertTrue(recorder.notifications.isEmpty)
         XCTAssertTrue(try store.loadCompanionReplayRecords(at: now).isEmpty)
         XCTAssertNil(try store.loadCompanionLastEvent())
+
+        // Retry of the same messageID must succeed after rollback once the clipboard is available.
+        shouldSucceed.isEnabled = true
+        let ack = try service.accept(req, now: now)
+        XCTAssertTrue(ack.accepted)
+        XCTAssertEqual(recorder.clipboardValues, ["482910"])
     }
 
     func testThrowingReplayStorePreventsClipboardDelivery() throws {
@@ -317,6 +329,18 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
 private final class CaptureBox: @unchecked Sendable {
     var clipboardValues: [String] = []
     var notifications: [(String, Bool)] = []
+}
+
+private final class ClipboardToggle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var enabled: Bool
+
+    init(succeed: Bool) { self.enabled = succeed }
+
+    var isEnabled: Bool {
+        get { lock.withLock { enabled } }
+        set { lock.withLock { enabled = newValue } }
+    }
 }
 
 private final class InMemoryCompanionSecretStore: TailOpsCompanionSecretStoring, @unchecked Sendable {

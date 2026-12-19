@@ -59,6 +59,7 @@ object PairingStore {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Synchronized
     fun savePairing(context: Context, payload: CompanionPairingPayload) {
         val (ivB64, ctB64) = encryptSecret(payload.secret)
         prefs(context).edit()
@@ -73,6 +74,7 @@ object PairingStore {
         notifyChanged()
     }
 
+    @Synchronized
     fun currentPairingID(context: Context): String? {
         val p = prefs(context)
         if (p.getString(KEY_SECRET_CIPHERTEXT, null) == null) return null
@@ -81,8 +83,19 @@ object PairingStore {
 
     fun hasPairing(context: Context): Boolean = currentPairingID(context) != null
 
-    fun loadPairing(context: Context): PairedMac? {
+    @Synchronized
+    fun loadActivePairing(context: Context, expectedPairingID: String): PairedMac? {
         val p = prefs(context)
+        if (!p.getBoolean(KEY_FORWARDING_ENABLED, true)) return null
+        val pairingID = p.getString(KEY_PAIRING_ID, null) ?: return null
+        if (pairingID != expectedPairingID) return null
+        return loadPairingUnlocked(p)
+    }
+
+    @Synchronized
+    fun loadPairing(context: Context): PairedMac? = loadPairingUnlocked(prefs(context))
+
+    private fun loadPairingUnlocked(p: android.content.SharedPreferences): PairedMac? {
         val pairingID = p.getString(KEY_PAIRING_ID, null) ?: return null
         val host = p.getString(KEY_HOST, null) ?: return null
         val port = p.getInt(KEY_PORT, 0)
@@ -100,6 +113,7 @@ object PairingStore {
         )
     }
 
+    @Synchronized
     fun clearPairing(context: Context) {
         prefs(context).edit()
             .remove(KEY_PAIRING_ID)
@@ -112,9 +126,11 @@ object PairingStore {
         notifyChanged()
     }
 
+    @Synchronized
     fun isForwardingEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_FORWARDING_ENABLED, true)
 
+    @Synchronized
     fun setForwardingEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_FORWARDING_ENABLED, enabled).apply()
         notifyChanged()

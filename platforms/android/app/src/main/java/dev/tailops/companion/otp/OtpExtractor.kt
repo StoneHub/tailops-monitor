@@ -34,7 +34,7 @@ object OtpExtractor {
             "verify\\s+(?:your|this|identity|account|login|phone|email|number)|" +
             "to\\s+verify|to\\s+confirm|to\\s+sign\\s+in|to\\s+log\\s+in|" +
             "security\\s+pin|verification\\s+pin|single[-\\s]?use\\s+code|" +
-            "(?:do\\s+not|don't|never)\\s+share\\s+(?:this|your|it)|" +
+            "(?:do\\s+not|don't|never)\\s+share\\s+(?:this|your|the)\\s+code|" +
             "google\\s+verification|apple\\s+account\\s+code|apple\\s+id\\s+code" +
             ")\\b|(?:\\bG-\\d{4,8}\\b)",
         RegexOption.IGNORE_CASE
@@ -43,13 +43,17 @@ object OtpExtractor {
     // Narrow brand/account code phrasing (evaluated after non-auth spans like ZIP/promo codes are scrubbed).
     private val directCodePhraseRegex = Regex(
         "(?:\\b(?:your\\s+)?(?:[A-Za-z0-9]+\\s+){0,2}code\\s*(?:is|:)\\s*(?:G-)?(?:\\d{3}[-\\s]\\d{3}|\\d{4,8}|(?=[A-Za-z0-9]*\\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{5,10})(?![A-Za-z0-9])|" +
-            "(?<![A-Za-z0-9])(?:G-)?(?:\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+is\\s+your\\s+(?:[A-Za-z0-9-]+\\s+){0,3}code\\b)",
+            "(?<![A-Za-z0-9])(?:G-)?(?:\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+is\\s+your\\s+(?:[A-Za-z0-9-]+\\s+){0,3}(?:code|passcode|otp|pin)\\b)",
         RegexOption.IGNORE_CASE
     )
 
     // Non-authentication "code" phrases scrubbed (along with their attached value) before auth checks or matching.
     private val nonAuthCodeSpanRegex = Regex(
-        "\\b(?:zip|postal|area|discount|promo|promotional|coupon|referral|gift|order|tracking|dress|error|status|color|bar|qr|source)\\s+code(?:\\s*(?:is|:|=|#|-)?\\s*[A-Za-z0-9-]{3,12})?\\b",
+        "\\b(?:zip|postal|area|discount|promo|promotional|coupon|referral|gift|order|tracking|dress|error|status|color|bar|qr|source)\\s+code(?:(?:\\s*(?:is|:|=|#|-)+\\s*|\\s+)[\"'(\\[]?[A-Za-z0-9-]{3,12}[\"')\\]]?)?",
+        RegexOption.IGNORE_CASE
+    )
+    private val reverseNonAuthCodeSpanRegex = Regex(
+        "(?<![A-Za-z0-9])[\"'(\\[]?[A-Za-z0-9-]{3,12}[\"')\\]]?\\s+(?:as|is)\\s+(?:your|the|a|an)\\s+(?:zip|postal|area|discount|promo|promotional|coupon|referral|gift|order|tracking|dress|error|status|color|bar|qr|source)\\s+code\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -62,7 +66,7 @@ object OtpExtractor {
         RegexOption.IGNORE_CASE
     )
     private val codeBeforeKeywordRegex = Regex(
-        "(?<![A-Za-z0-9])(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+(?:is\\s+your|is\\s+the)\\s+(?:[A-Za-z0-9-]+\\s+){0,3}code\\b",
+        "(?<![A-Za-z0-9])(?:G-)?(\\d{3}[-\\s]\\d{3}|\\d{4,8})\\s+(?:is\\s+your|is\\s+the)\\s+(?:[A-Za-z0-9-]+\\s+){0,3}(?:code|passcode|otp|pin)\\b",
         RegexOption.IGNORE_CASE
     )
     private val splitSixDigitRegex = Regex("(?<![A-Za-z0-9])(\\d{3})[-\\s](\\d{3})(?![A-Za-z0-9])")
@@ -146,6 +150,7 @@ object OtpExtractor {
             .let { phoneRegex.replace(it, " ") }
             .let { moneyRegex.replace(it, " ") }
             .let { cardEndingRegex.replace(it, " ") }
+            .let { reverseNonAuthCodeSpanRegex.replace(it, " ") }
             .let { nonAuthCodeSpanRegex.replace(it, " ") }
     }
 

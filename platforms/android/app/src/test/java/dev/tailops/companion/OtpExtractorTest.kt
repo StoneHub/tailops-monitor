@@ -63,6 +63,10 @@ class OtpExtractorTest {
             OtpExtractionResult.Extracted("482910", "Messages"),
             OtpExtractor.extract("Your login code is 482910", "For assistance, text HELP to 22395.", "Messages")
         )
+        assertEquals(
+            OtpExtractionResult.Extracted("482910", "Messages"),
+            OtpExtractor.extract("482910 is your one-time passcode", "For assistance, text HELP to 22395.", "Messages")
+        )
     }
 
     @Test
@@ -134,6 +138,30 @@ class OtpExtractorTest {
         assertEquals(
             OtpExtractionResult.Ignored,
             OtpExtractor.extract("Store", "Apply discount code 654321 to confirm checkout.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Bank", "Your ZIP code is: 90210. Tap to confirm your address.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Store", "Use 654321 as your discount code to confirm your order.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Store", "Use promo code 'SAVE20' to confirm your order.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Bank", "Enter your ZIP code (90210) to verify your address.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Friend", "Don't share your address, 1234 Main Street.", "Messages")
+        )
+        assertEquals(
+            OtpExtractionResult.Ignored,
+            OtpExtractor.extract("Chase", "Never share your PIN with anyone. Transfer ref 739201 received.", "Messages")
         )
     }
 
