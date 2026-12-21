@@ -62,6 +62,30 @@ public enum TailOpsSettingsOpenSignal {
     public static let url = URL(string: "tailops://settings")!
 }
 
+public enum TailOpsHostDetailsSignal {
+    public static let host = "host"
+
+    public static func url(forHostID hostID: String) -> URL {
+        var components = URLComponents()
+        components.scheme = TailOpsSettingsOpenSignal.url.scheme
+        components.host = host
+        components.queryItems = [URLQueryItem(name: "id", value: hostID)]
+        return components.url ?? URL(string: "tailops://host")!
+    }
+
+    public static func hostID(from url: URL) -> String? {
+        guard url.scheme == TailOpsSettingsOpenSignal.url.scheme,
+              url.host == host,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let value = components.queryItems?.first(where: { $0.name == "id" })?.value
+        else {
+            return nil
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 public enum TailOpsWormholeSignal {
     public static let notificationName = "dev.tailops.monitor.openWormhole"
     public static let url = URL(string: "tailops://wormhole")!

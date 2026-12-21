@@ -198,15 +198,32 @@ struct TailOpsWidgetView: View {
     /// The single most important tailnet-wide message, if any.
     private var banner: WidgetStatusBanner.Content? {
         if entry.refreshHealth.hasFailedSinceLastSuccess, let error = entry.refreshHealth.lastError {
-            return .init(symbol: "exclamationmark.triangle.fill", text: error, tone: .problem)
+            return .init(
+                symbol: "exclamationmark.triangle.fill",
+                text: error,
+                tone: .problem,
+                copyText: "TailOps refresh error:\n\(error)"
+            )
         }
         guard let health = entry.snapshot.health else { return nil }
         if let problem = health.backendProblem {
-            return .init(symbol: "power", text: problem, tone: .problem)
+            return .init(
+                symbol: "power",
+                text: problem,
+                tone: .problem,
+                copyText: "TailOps Tailscale status:\n\(problem) (\(health.backendState))"
+            )
         }
         if let warning = health.warnings.first {
             let more = health.warnings.count > 1 ? " (+\(health.warnings.count - 1) more)" : ""
-            return .init(symbol: "exclamationmark.triangle", text: warning + more, tone: .warning)
+            let copyText = "TailOps Tailscale warnings:\n"
+                + health.warnings.map { "- \($0)" }.joined(separator: "\n")
+            return .init(
+                symbol: "exclamationmark.triangle",
+                text: warning + more,
+                tone: .warning,
+                copyText: copyText
+            )
         }
         if let exitNode = health.exitNode {
             return .init(symbol: "arrow.up.right.circle", text: "Exit node: \(exitNode.displayName)", tone: .info)
@@ -262,7 +279,8 @@ struct TailOpsWidgetView: View {
                 tileHorizontalPadding: 8,
                 tileVerticalPadding: 6,
                 tileContentSpacing: 5,
-                maximumTitledChips: 3
+                maximumTitledChips: 3,
+                showsInlineCopyDetailsTitle: true
             )
         default:
             return WidgetHostStatusGrid.Style(
@@ -274,7 +292,8 @@ struct TailOpsWidgetView: View {
                 tileHorizontalPadding: 10,
                 tileVerticalPadding: 8,
                 tileContentSpacing: 7,
-                maximumTitledChips: 2
+                maximumTitledChips: 2,
+                showsInlineCopyDetailsTitle: false
             )
         }
     }
@@ -443,11 +462,32 @@ private struct WidgetStatusBanner: View {
         let symbol: String
         let text: String
         let tone: Tone
+        var copyText: String? = nil
     }
 
     let banner: Content
 
     var body: some View {
+        if let copyText = banner.copyText {
+            Button(intent: CopyTailnetValueIntent(value: copyText)) {
+                HStack(spacing: 5) {
+                    bannerLabel
+                    Spacer(minLength: 4)
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(color.opacity(0.85))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Copy error details: \(banner.text)")
+        } else {
+            bannerLabel
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var bannerLabel: some View {
         Label {
             Text(banner.text)
                 .lineLimit(1)
@@ -458,7 +498,6 @@ private struct WidgetStatusBanner: View {
         .font(.caption2.weight(.semibold))
         .foregroundStyle(color)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     private var color: Color {
@@ -481,19 +520,20 @@ private extension TailnetHost {
     }
 
     /// Replaces the address line while a key-expiry warning is active.
-    var keyExpiryText: String? {
-        guard status == .warning, let keyExpiry,
-              keyExpiry.timeIntervalSinceNow < TailnetHost.keyExpiryWarningInterval
-        else { return nil }
+    func keyExpiryText(at date: Date) -> String? {
+        guard isKeyExpiringSoon(at: date), let keyExpiry else { return nil }
         return "Key expires \(keyExpiry.formatted(.dateTime.month(.abbreviated).day()))"
     }
 
     /// What needs attention on this host: a node health warning first, then key expiry.
-    var attentionText: String? {
+    func attentionText(at date: Date) -> String? {
         if let health, !health.activeWarnings.isEmpty {
             return health.summaryText
         }
-        return keyExpiryText
+        if let health, health.isStale {
+            return health.summaryText
+        }
+        return keyExpiryText(at: date)
     }
 
     /// The agent observer's last count for this host, while it is recent enough to show.
@@ -616,6 +656,8 @@ private struct WidgetHostStatusGrid: View {
         let tileContentSpacing: CGFloat
         /// Chips drop their titles when more than this many share a tile's width.
         let maximumTitledChips: Int
+        /// Whether the inline "Copy details" chip beside an error line shows its text label.
+        let showsInlineCopyDetailsTitle: Bool
     }
 
     private var gridColumns: [GridItem] {
@@ -687,11 +729,21 @@ private struct WidgetHostStatusTile: View {
                 }
             }
 
-            Text(detailText)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            if host.hasAttentionIssue(at: referenceDate) {
+                WidgetAttentionDetailBar(
+                    host: host,
+                    text: detailText,
+                    referenceDate: referenceDate,
+                    showsCopyTitle: style.showsInlineCopyDetailsTitle
+                )
+            } else {
+                Text(detailText)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(minHeight: 17, alignment: .leading)
+            }
 
             if let pendingTransfer {
                 Text("Pending \(pendingTransfer.fileName)")
@@ -733,7 +785,7 @@ private struct WidgetHostStatusTile: View {
     }
 
     private var detailText: String {
-        host.attentionText ?? host.agentText(at: referenceDate) ?? host.health?.summaryText
+        host.attentionText(at: referenceDate) ?? host.agentText(at: referenceDate) ?? host.health?.summaryText
             ?? host.primaryAddress ?? host.magicDNSName
             ?? host.operatingSystem ?? "No address"
     }
@@ -764,7 +816,7 @@ private struct WidgetHostStatusTile: View {
             return host.role == .thisDevice ? "This Mac" : "Online"
         case .warning:
             if host.hasHealthWarnings { return "Attention" }
-            return host.keyExpiryText == nil ? "Warning" : "Key expiring"
+            return host.keyExpiryText(at: referenceDate) == nil ? "Warning" : "Key expiring"
         case .offline:
             return "Offline"
         }
@@ -791,10 +843,19 @@ private struct WidgetHostActionRow: View {
                         .lineLimit(1)
                 }
 
-                Text(detailText)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if host.hasAttentionIssue(at: referenceDate) {
+                    WidgetAttentionDetailBar(
+                        host: host,
+                        text: detailText,
+                        referenceDate: referenceDate,
+                        showsCopyTitle: false
+                    )
+                } else {
+                    Text(detailText)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 if let pendingTransfer {
                     Text("Pending \(pendingTransfer.fileName)")
                         .font(.caption2.weight(.bold))
@@ -854,7 +915,7 @@ private struct WidgetHostActionRow: View {
     }
 
     private var detailText: String {
-        if let attentionText = host.attentionText {
+        if let attentionText = host.attentionText(at: referenceDate) {
             return attentionText
         }
         if let agentText = host.agentText(at: referenceDate) {
@@ -960,6 +1021,63 @@ private extension TailOpsWormholeConfiguration {
                 tailnetNodeID: "peer-ben"
             )
         ])
+    }
+}
+
+private struct WidgetAttentionDetailBar: View {
+    let host: TailnetHost
+    let text: String
+    let referenceDate: Date
+    let showsCopyTitle: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Link(destination: TailOpsHostDetailsSignal.url(forHostID: host.id)) {
+                HStack(spacing: 2) {
+                    Text(text)
+                        .font(.caption2.monospaced().weight(.medium))
+                        .foregroundStyle(Color.orange)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Color.orange.opacity(0.8))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Inspect \(host.name): \(text)")
+
+            Button(intent: CopyTailnetValueIntent(value: host.diagnosticDetailsText(at: referenceDate))) {
+                WidgetCopyDetailsChip(showsTitle: showsCopyTitle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Copy details for \(host.name)")
+        }
+        .frame(minHeight: 17)
+    }
+}
+
+private struct WidgetCopyDetailsChip: View {
+    let showsTitle: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "doc.on.doc")
+                .font(.system(size: 9, weight: .semibold))
+            if showsTitle {
+                Text("Copy details")
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .foregroundStyle(Color.orange)
+        .frame(height: 17)
+        .padding(.horizontal, showsTitle ? 6 : 5)
+        .background(Color.orange.opacity(0.16), in: Capsule())
+        .widgetAccentable()
     }
 }
 

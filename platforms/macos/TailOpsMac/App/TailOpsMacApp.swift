@@ -109,6 +109,10 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
             refreshIfRequested()
         case TailOpsSettingsOpenSignal.url.host:
             openSettingsWindow()
+        case TailOpsHostDetailsSignal.host:
+            if let hostID = TailOpsHostDetailsSignal.hostID(from: url) {
+                TailOpsHostDetailsWindowController.shared.show(hostID: hostID)
+            }
         case "companion":
             TailOpsSettingsWindowController.shared.show(section: .companion)
         case TailOpsWormholeSignal.url.host:
@@ -139,6 +143,9 @@ struct TailOpsMacApp: App {
         )
         let preferencesModel = TailOpsPreferencesModel()
         TailOpsSettingsWindowController.shared.preferencesModel = preferencesModel
+        TailOpsHostDetailsWindowController.shared.refreshHandler = { [weak monitor] in
+            await monitor?.refresh(includeRemoteAgents: true)
+        }
         _monitor = StateObject(wrappedValue: monitor)
         _preferencesModel = StateObject(wrappedValue: preferencesModel)
         Task { @MainActor in

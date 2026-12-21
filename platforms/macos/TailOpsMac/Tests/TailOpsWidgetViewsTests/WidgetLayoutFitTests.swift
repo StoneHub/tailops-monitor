@@ -71,4 +71,60 @@ final class WidgetLayoutFitTests: XCTestCase {
             }
         }
     }
+
+    func testAttentionHostsWithCopyDetailsFitEveryFamily() throws {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let hosts = (1...9).map { index in
+            TailnetHost(
+                id: "linux-\(index)",
+                name: "fcfdev-\(index)",
+                role: .peer,
+                status: .warning,
+                operatingSystem: "linux",
+                primaryAddress: "100.64.0.\(index)",
+                magicDNSName: "fcfdev-\(index).tailnet.ts.net",
+                lastSeen: nil,
+                services: [],
+                diagnostics: TailnetHostDiagnostics(ping: TailnetPingSummary(samples: [
+                    TailnetPingSample(latencyMilliseconds: 55, route: .direct),
+                ])),
+                connection: .direct,
+                health: TailnetNodeHealth(
+                    collector: "fcfdev-\(index)",
+                    observedAt: now.addingTimeInterval(-120),
+                    uptimeSeconds: 195_553,
+                    memoryAvailableRatio: 0.25,
+                    rootDiskUsedRatio: 0.45,
+                    failedUnits: ["openclaw-gateway.service"],
+                    temperatureCelsius: 37.4,
+                    warnings: ["1 failed systemd unit"]
+                )
+            )
+        }
+        let entry = TailOpsEntry(
+            date: now,
+            snapshot: TailnetSnapshot(
+                hosts: hosts,
+                generatedAt: now,
+                health: TailnetHealth(backendState: "Running", warnings: ["DNS warning"])
+            ),
+            actionConfiguration: TailnetActionConfiguration(),
+            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: now, lastSuccessAt: now),
+            wormholeConfiguration: TailOpsWormholeConfiguration(),
+            pendingWormholeTransfers: []
+        )
+
+        for (family, size) in families {
+            let view = TailOpsWidgetView(entry: entry, family: family)
+                .frame(width: size.width)
+                .fixedSize(horizontal: false, vertical: true)
+            let height = try XCTUnwrap(ImageRenderer(content: view).nsImage?.size.height)
+
+            XCTAssertLessThanOrEqual(
+                height,
+                size.height,
+                "\(family) attention layout is \(Int(height))pt tall (limit: \(Int(size.height))pt)"
+            )
+        }
+    }
 }
