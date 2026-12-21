@@ -4,6 +4,10 @@ import Network
 import TailOpsCore
 import TailOpsShared
 
+extension Notification.Name {
+    static let tailOpsSnapshotDidUpdate = Notification.Name("dev.tailops.monitor.snapshotDidUpdate")
+}
+
 @MainActor
 final class TailnetMonitor: NSObject, ObservableObject {
     @Published private(set) var snapshot = TailnetSnapshot(hosts: [])
@@ -274,6 +278,7 @@ final class TailnetMonitor: NSObject, ObservableObject {
     private func publish(_ nextSnapshot: TailnetSnapshot) throws {
         snapshot = nextSnapshot
         try tailnetStore.save(nextSnapshot)
+        NotificationCenter.default.post(name: .tailOpsSnapshotDidUpdate, object: nextSnapshot)
     }
 
     private func reloadWidget() {

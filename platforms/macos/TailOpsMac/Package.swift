@@ -48,6 +48,7 @@ let package = Package(
                 "TailOpsAppUpdater.swift",
                 "TailOpsCompanionReceiverService.swift",
                 "TailOpsCompanionSettingsView.swift",
+                "TailOpsHostDetailsWindowController.swift",
                 "TailOpsPreferencesModel.swift",
                 "TailOpsSettingsView.swift",
                 "TailOpsSettingsWindowController.swift",
