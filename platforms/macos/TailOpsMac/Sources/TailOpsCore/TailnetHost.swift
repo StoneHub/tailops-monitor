@@ -237,39 +237,53 @@ public struct TailnetExitNode: Codable, Equatable, Sendable {
     }
 }
 
+/// Which hosts a widget shows, and in what order: those that need attention, online peers,
+/// this device, then peers that went offline in the last week, latest first. Offline hosts
+/// that are not shown are only counted.
 public struct TailnetWidgetHostLayout: Equatable, Sendable {
+    public static let recentlyOfflineInterval: TimeInterval = 7 * 24 * 60 * 60
+
     public let visibleHosts: [TailnetHost]
     public let hiddenOfflineCount: Int
 
-    public init(hosts: [TailnetHost], limit: Int) {
-        let safeLimit = max(limit, 0)
-        let reachable = hosts
-            .filter { $0.status != .offline }
-            .sorted { Self.reachableRank(for: $0) < Self.reachableRank(for: $1) }
-        let offline = hosts.filter { $0.status == .offline }
+    public init(hosts: [TailnetHost], limit: Int, at date: Date = Date()) {
+        visibleHosts = hosts
+            .compactMap { host in Self.group(of: host, at: date).map { (group: $0, host: host) } }
+            .sorted { left, right in
+                if left.group != right.group {
+                    return left.group.rawValue < right.group.rawValue
+                }
+                if left.group == .recentlyOffline,
+                   let leftSeen = left.host.lastSeen, let rightSeen = right.host.lastSeen, leftSeen != rightSeen {
+                    return leftSeen > rightSeen
+                }
+                return left.host.name.localizedStandardCompare(right.host.name) == .orderedAscending
+            }
+            .prefix(max(limit, 0))
+            .map(\.host)
 
-        if reachable.isEmpty {
-            visibleHosts = Array(offline.prefix(safeLimit))
-        } else {
-            visibleHosts = Array(reachable.prefix(safeLimit))
-        }
-
-        let visibleOfflineCount = visibleHosts.filter { $0.status == .offline }.count
-        hiddenOfflineCount = max(offline.count - visibleOfflineCount, 0)
+        let isOffline = { (host: TailnetHost) in host.status == .offline }
+        hiddenOfflineCount = hosts.filter(isOffline).count - visibleHosts.filter(isOffline).count
     }
 
-    private static func reachableRank(for host: TailnetHost) -> Int {
-        switch (host.role, host.status) {
-        case (.peer, .online):
-            return 0
-        case (.peer, .warning):
-            return 1
-        case (.thisDevice, .online):
-            return 2
-        case (.thisDevice, .warning):
-            return 3
-        case (_, .offline):
-            return 4
+    private enum Group: Int {
+        case needsAttention, onlinePeer, thisDevice, recentlyOffline
+    }
+
+    /// Nil for a peer that has been offline too long to be worth a tile.
+    private static func group(of host: TailnetHost, at date: Date) -> Group? {
+        if host.hasAttentionIssue(at: date) {
+            return .needsAttention
         }
+        if host.role == .thisDevice {
+            return .thisDevice
+        }
+        if host.status != .offline {
+            return .onlinePeer
+        }
+        guard let lastSeen = host.lastSeen, date.timeIntervalSince(lastSeen) < recentlyOfflineInterval else {
+            return nil
+        }
+        return .recentlyOffline
     }
 }

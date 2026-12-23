@@ -35,7 +35,13 @@ final class WidgetLayoutFitTests: XCTestCase {
                 connection: .derp(region: "mia"),
                 keyExpiry: index == 3 ? now.addingTimeInterval(3 * 24 * 60 * 60) : nil
             )
-        }
+        } + [
+            // Offline too long for a tile, so it adds the "1 offline" line.
+            TailnetHost(
+                id: "retired", name: "retired", role: .peer, status: .offline, operatingSystem: "linux",
+                primaryAddress: "100.64.0.99", magicDNSName: nil, lastSeen: nil, services: []
+            ),
+        ]
         let banners: [TailnetHealth?] = [
             nil,
             TailnetHealth(backendState: "Running", warnings: [String(repeating: "Long health warning ", count: 8)]),

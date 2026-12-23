@@ -92,19 +92,11 @@ struct TailOpsWidgetView: View {
     }
 
     private var layout: TailnetWidgetHostLayout {
-        TailnetWidgetHostLayout(hosts: entry.snapshot.hosts, limit: visibleHostLimit)
-    }
-
-    private var gridHosts: [TailnetHost] {
-        Array(entry.snapshot.hosts.sorted(by: gridSort).prefix(gridHostLimit))
-    }
-
-    private var hiddenGridOfflineCount: Int {
-        let shownIDs = Set(gridHosts.map(\.id))
-        return entry.snapshot.hosts.filter { $0.status == .offline && !shownIDs.contains($0.id) }.count
+        TailnetWidgetHostLayout(hosts: entry.snapshot.hosts, limit: hostLimit, at: entry.date)
     }
 
     var body: some View {
+        let layout = layout
         VStack(alignment: .leading, spacing: verticalSpacing) {
             WidgetChromeHeader(symbol: symbol, title: "TailOps") {
                 HStack(spacing: 7) {
@@ -140,13 +132,13 @@ struct TailOpsWidgetView: View {
                 WidgetEmptyState()
             } else if usesStatusGrid {
                 WidgetHostStatusGrid(
-                    hosts: gridHosts,
+                    hosts: layout.visibleHosts,
                     actionCatalog: actionCatalog,
                     referenceDate: entry.date,
                     style: gridStyle
                 )
-                if hiddenGridOfflineCount > 0 {
-                    WidgetOfflineSummary(count: hiddenGridOfflineCount)
+                if layout.hiddenOfflineCount > 0 {
+                    WidgetOfflineSummary(count: layout.hiddenOfflineCount)
                 }
             } else {
                 VStack(alignment: .leading, spacing: rowSpacing) {
@@ -222,11 +214,7 @@ struct TailOpsWidgetView: View {
         }
     }
 
-    private var visibleHostLimit: Int {
-        family == .systemExtraLarge ? 4 : 2
-    }
-
-    private var gridHostLimit: Int {
+    private var hostLimit: Int {
         switch family {
         case .systemExtraLarge:
             return 9
@@ -234,7 +222,7 @@ struct TailOpsWidgetView: View {
             // Two rows of tiles; three do not fit a large widget's height.
             return 4
         default:
-            return visibleHostLimit
+            return 2
         }
     }
 
@@ -305,7 +293,8 @@ struct TailOpsWidgetView: View {
         case .systemLarge:
             return 8
         case .systemExtraLarge:
-            return 8
+            // Three rows of tiles, a banner and the offline line fit only with tighter gaps.
+            return banner == nil ? 8 : 6
         default:
             return 6
         }
@@ -325,29 +314,6 @@ struct TailOpsWidgetView: View {
             return 12
         default:
             return 14
-        }
-    }
-
-    private func gridSort(_ lhs: TailnetHost, _ rhs: TailnetHost) -> Bool {
-        if lhs.role != rhs.role {
-            return lhs.role == .peer
-        }
-
-        if statusRank(lhs.status) != statusRank(rhs.status) {
-            return statusRank(lhs.status) < statusRank(rhs.status)
-        }
-
-        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-    }
-
-    private func statusRank(_ status: TailnetHost.Status) -> Int {
-        switch status {
-        case .online:
-            return 0
-        case .warning:
-            return 1
-        case .offline:
-            return 2
         }
     }
 }
@@ -678,6 +644,7 @@ private struct WidgetHostStatusTile: View {
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(host.status.widgetColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
 
                         if let route = host.activeRouteLabel {
                             Text(route)

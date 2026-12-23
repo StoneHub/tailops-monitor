@@ -106,7 +106,9 @@ final class TailnetMonitor: NSObject, ObservableObject {
             let parsed = try parser.parse(data)
             let previousPings = pingSummariesByHostID(in: snapshot)
             let sources = healthProvider == nil ? [] : healthSources()
-            let previousHealth = sources.isEmpty ? [] : snapshot.hosts.compactMap(\.health)
+            let previousHealth = snapshot.hosts
+                .filter { host in sources.contains(where: host.isNamed) }
+                .compactMap(\.health)
             try publish(Self.snapshot(
                 parsed,
                 applying: previousPings,

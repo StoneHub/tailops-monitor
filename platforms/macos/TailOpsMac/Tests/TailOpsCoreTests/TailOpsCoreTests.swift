@@ -79,19 +79,46 @@ final class TailOpsCoreTests: XCTestCase {
         XCTAssertEqual(Set(allPeers.hosts.map(\.name)), Set(["al-tia-wg-001", "fcfdev", "monroe-mac"]))
     }
 
-    func testWidgetLayoutPrioritizesReachablePeerAndCountsHiddenOfflineHosts() {
+    func testWidgetLayoutPutsTroubleFirstAndOnlyCountsLongOfflineHosts() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let day: TimeInterval = 24 * 60 * 60
         let hosts = [
             host(id: "this-device", role: .thisDevice, status: .online),
-            host(id: "offline-a", status: .offline),
+            host(id: "offline-2h", status: .offline, lastSeen: now.addingTimeInterval(-2 * 60 * 60)),
+            host(id: "offline-6d", status: .offline, lastSeen: now.addingTimeInterval(-6 * day)),
+            host(id: "offline-1h", status: .offline, lastSeen: now.addingTimeInterval(-60 * 60)),
+            host(id: "offline-98d", status: .offline, lastSeen: now.addingTimeInterval(-98 * day)),
+            host(id: "never-seen", status: .offline),
+            host(id: "peer-b", status: .online),
+            host(id: "peer-a", status: .online),
             host(id: "warning-peer", status: .warning),
-            host(id: "online-peer", status: .online),
-            host(id: "offline-b", status: .offline),
         ]
 
-        let layout = TailnetWidgetHostLayout(hosts: hosts, limit: 2)
+        let roomy = TailnetWidgetHostLayout(hosts: hosts, limit: 9, at: now)
+        XCTAssertEqual(
+            roomy.visibleHosts.map(\.id),
+            ["warning-peer", "peer-a", "peer-b", "this-device", "offline-1h", "offline-2h", "offline-6d"]
+        )
+        XCTAssertEqual(roomy.hiddenOfflineCount, 2)
 
-        XCTAssertEqual(layout.visibleHosts.map(\.id), ["online-peer", "warning-peer"])
-        XCTAssertEqual(layout.hiddenOfflineCount, 2)
+        let tight = TailnetWidgetHostLayout(hosts: hosts, limit: 2, at: now)
+        XCTAssertEqual(tight.visibleHosts.map(\.id), ["warning-peer", "peer-a"])
+        XCTAssertEqual(tight.hiddenOfflineCount, 5)
+    }
+
+    func testWidgetLayoutPutsTroubleFirstOnAnyHost() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let staleHealth = TailnetNodeHealth(collector: "server", observedAt: now.addingTimeInterval(-3 * 60 * 60), isStale: true)
+        let hosts = [
+            host(id: "peer", status: .online),
+            host(id: "server", status: .offline).withHealth(staleHealth),
+            host(id: "this-device", role: .thisDevice, status: .warning),
+        ]
+
+        let layout = TailnetWidgetHostLayout(hosts: hosts, limit: 9, at: now)
+
+        XCTAssertEqual(layout.visibleHosts.map(\.id), ["server", "this-device", "peer"])
+        XCTAssertEqual(layout.hiddenOfflineCount, 0)
     }
 
     func testRefreshHealthDistinguishesSuccessProgressFailureAndTimeout() {
@@ -226,7 +253,8 @@ final class TailOpsCoreTests: XCTestCase {
     private func host(
         id: String,
         role: TailnetHost.Role = .peer,
-        status: TailnetHost.Status
+        status: TailnetHost.Status,
+        lastSeen: Date? = nil
     ) -> TailnetHost {
         TailnetHost(
             id: id,
@@ -236,7 +264,7 @@ final class TailOpsCoreTests: XCTestCase {
             operatingSystem: nil,
             primaryAddress: "100.64.0.10",
             magicDNSName: "\(id).tailnet.ts.net",
-            lastSeen: nil,
+            lastSeen: lastSeen,
             services: []
         )
     }

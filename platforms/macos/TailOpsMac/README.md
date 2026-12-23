@@ -197,7 +197,7 @@ Removing the widget leaves no backend to kill. Quitting the hidden host app stop
 - Native Swift hidden host app and WidgetKit widget are working.
 - App and widget share state through the team-prefixed App Group.
 - Widget supports medium, large, and extra-large families.
-- Widget shows reachable hosts first, then offline hosts when space remains, and collapses extra offline hosts.
+- Widget shows hosts that need attention first, then online peers, this Mac, and peers offline for less than seven days. It only counts the other offline hosts.
 - Widget rows show latest and average latency when diagnostics are cached. Grid tiles show latest latency.
 - Widget quick actions support SSH, dashboard URLs, and copy actions.
 - Widget settings gear opens the hidden host app through `tailops://settings`.
