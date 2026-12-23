@@ -94,7 +94,7 @@ struct TailOpsMacApp: App {
         let monitor = TailnetMonitor(
             statusProvider: ProcessTailscaleStatusProvider(),
             pingProvider: ProcessTailscalePingProvider(),
-            healthProvider: SSHFleetHealthProvider(),
+            healthProvider: SharedFleetHealthProvider(),
             healthSources: { FleetHealthSettings.sources() },
             tailnetStore: store,
             requestStore: store

@@ -368,7 +368,7 @@ struct TailOpsSettingsView: View {
     }
 }
 
-/// Linux Fleet nodes whose tailopsd health TailOps reads over SSH.
+/// Linux Fleet nodes whose tailopsd health TailOps reads over the tailnet.
 private struct FleetHealthPanel: View {
     @AppStorage(FleetHealthSettings.sourcesKey) private var sources = ""
 
@@ -376,9 +376,9 @@ private struct FleetHealthPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Fleet health", systemImage: "heart.text.square")
                 .font(.headline)
-            TextField("SSH hosts, e.g. fcfdev", text: $sources)
+            TextField("Tailscale names, e.g. home-server", text: $sources)
                 .textFieldStyle(.roundedBorder)
-            Text("TailOps reads each host's tailopsd health file with your existing SSH login every 15 minutes and shows it on that host's widget tile. Leave empty to turn this off.")
+            Text("Every 15 minutes TailOps reads the tailopsd health file each host shares on your tailnet, and shows it on that host's widget tile. Leave empty to turn this off.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

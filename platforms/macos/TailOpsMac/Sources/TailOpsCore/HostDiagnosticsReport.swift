@@ -168,7 +168,7 @@ public extension TailnetHost {
             }
 
             if health.isStale {
-                commands.append("ssh \(quotedTarget) 'systemctl status tailopsd.timer tailopsd.service --no-pager'")
+                commands.append("ssh \(quotedTarget) 'systemctl status tailopsd.timer tailopsd.service --no-pager; tailscale serve status'")
             }
 
             if health.warnings.contains(where: { $0.localizedCaseInsensitiveContains("disk ") }) {
