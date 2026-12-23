@@ -11,47 +11,29 @@ final class WidgetScheduleTests: XCTestCase {
         let dates = TailOpsWidgetSchedule.entryDates(
             now: now,
             snapshotGeneratedAt: generatedAt,
-            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: generatedAt, lastSuccessAt: generatedAt),
-            pendingTransferExpiries: []
+            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: generatedAt, lastSuccessAt: generatedAt)
         )
 
         XCTAssertEqual(dates, [now, generatedAt.addingTimeInterval(TailOpsWidgetSchedule.staleInterval)])
     }
 
-    func testRefreshInProgressAndPendingExpiriesAddEntriesInOrder() {
+    func testRefreshInProgressSchedulesItsTimeout() {
         let attempt = now.addingTimeInterval(-30)
-        let expiry = now.addingTimeInterval(600)
 
         let dates = TailOpsWidgetSchedule.entryDates(
             now: now,
             snapshotGeneratedAt: nil,
-            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: attempt),
-            pendingTransferExpiries: [expiry, now.addingTimeInterval(-5)]
+            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: attempt)
         )
 
-        XCTAssertEqual(dates, [now, attempt.addingTimeInterval(TailOpsWidgetSchedule.refreshTimeout), expiry])
-    }
-
-    func testAgentCountsScheduleTheMomentTheyDropOff() {
-        let hidesAt = now.addingTimeInterval(TailnetAgentActivity.displayInterval)
-
-        let dates = TailOpsWidgetSchedule.entryDates(
-            now: now,
-            snapshotGeneratedAt: nil,
-            refreshHealth: TailOpsRefreshHealth(),
-            pendingTransferExpiries: [],
-            agentActivityHidesAt: [hidesAt, now.addingTimeInterval(-60)]
-        )
-
-        XCTAssertEqual(dates, [now, hidesAt])
+        XCTAssertEqual(dates, [now, attempt.addingTimeInterval(TailOpsWidgetSchedule.refreshTimeout)])
     }
 
     func testAlreadyStaleSnapshotAddsNoPastEntries() {
         let dates = TailOpsWidgetSchedule.entryDates(
             now: now,
             snapshotGeneratedAt: now.addingTimeInterval(-3 * 60 * 60),
-            refreshHealth: TailOpsRefreshHealth(),
-            pendingTransferExpiries: []
+            refreshHealth: TailOpsRefreshHealth()
         )
 
         XCTAssertEqual(dates, [now])
@@ -64,8 +46,7 @@ final class WidgetScheduleTests: XCTestCase {
         let dates = TailOpsWidgetSchedule.entryDates(
             now: now,
             snapshotGeneratedAt: nil,
-            refreshHealth: health,
-            pendingTransferExpiries: []
+            refreshHealth: health
         )
 
         XCTAssertEqual(dates, [now, requestedAt.addingTimeInterval(TailOpsWidgetSchedule.refreshTimeout)])

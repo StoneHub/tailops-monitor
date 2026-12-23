@@ -154,8 +154,8 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
         }
 
         startPathMonitor()
-        let hosts = TailOpsWormholePendingSignalServer.tailnetBindHosts(
-            from: TailOpsWormholePendingSignalServer.interfaceAddresses()
+        let hosts = TailnetInterface.bindHosts(
+            from: TailnetInterface.interfaceAddresses()
         )
         if !listeners.isEmpty, hosts == boundHosts, port == boundPort {
             return
@@ -276,7 +276,7 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
     }
 
     private func handle(_ connection: NWConnection) {
-        guard TailOpsWormholePendingSignalServer.isTailnetAddress(connection.endpoint) else {
+        guard TailnetInterface.isTailnetAddress(connection.endpoint) else {
             connection.cancel()
             return
         }
@@ -675,8 +675,8 @@ final class TailOpsCompanionSettingsModel: ObservableObject {
         let bound = listenerStatus.boundAddresses.first(where: { !$0.contains(":") })
             ?? listenerStatus.boundAddresses.first
         if let bound { return bound }
-        let live = TailOpsWormholePendingSignalServer.tailnetBindHosts(
-            from: TailOpsWormholePendingSignalServer.interfaceAddresses()
+        let live = TailnetInterface.bindHosts(
+            from: TailnetInterface.interfaceAddresses()
         ).map(TailOpsCompanionReceiverService.cleanedHostString)
         if let ipv4 = live.first(where: { !$0.contains(":") }) { return ipv4 }
         if let any = live.first { return any }

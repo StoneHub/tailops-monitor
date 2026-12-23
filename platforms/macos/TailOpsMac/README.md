@@ -5,7 +5,7 @@ Pure Swift macOS platform slice for a low-impact TailOps WidgetKit desktop widge
 ## Shape
 
 - `Sources/TailOpsCore`: testable Swift package core for parsing `tailscale status --json`, host status, summaries, and host actions.
-- `Tests/TailOpsCoreTests`: XCTest coverage for status and ping parsing, host actions, widget prioritization, refresh health, Wormhole codes, and shared-store persistence.
+- `Tests/TailOpsCoreTests`: XCTest coverage for status and ping parsing, host actions, widget prioritization, refresh health, and shared-store persistence.
 - `App`: SwiftUI host app source. It owns refresh, runs `tailscale status --json`, gathers ping diagnostics for online peers, writes a cached snapshot, opens settings, and provides Finder Services.
 - `Widget`: WidgetKit source. It reads the cached snapshot and shows the most useful reachable hosts first.
 - `Shared`: source files that should be included in both the app target and the widget extension target.
@@ -107,22 +107,6 @@ TailOps currently exposes Taildrop through Finder:
 
 The Finder Service is the Taildrop entry point.
 
-Cross-account file-send path: TailOps includes a Wormhole send/receive window backed by paired contacts and deterministic transfer codes. Use Magic Wormhole for simple prompt files, Markdown, rich text, and images when the paired user can click receive. Keep Taildrop for same-account devices only. Use SFTP or a future token-authenticated TailOps Inbox receiver only if unattended drops become necessary.
-
-TailOps also runs a bounded pending-transfer signal listener on TCP `39117`. A signed V1 notice contains only sender/file metadata and expiration—never file data or the Wormhole transfer code. Secrets remain in the device-local Keychain, routing uses an exact saved Tailnet node ID, and the receiver enforces constant-time HMAC verification, expiry and replay checks, connection/request limits, and a matching JSON acknowledgement. Both Macs must run the hardened V1 protocol.
-
-Plan: `../../../docs/superpowers/plans/2026-07-03-tailops-file-send-upgrade.html`.
-
-Magic Wormhole is not bundled in TailOps yet. For the first local trials, install it separately:
-
-```bash
-brew install magic-wormhole
-```
-
-Bundling is possible because Magic Wormhole is MIT-licensed, but the reference CLI is Python-based and depends on native crypto libraries. A bundled version should be a separately signed helper under `Contents/Helpers` or `Contents/Resources`, with per-architecture build artifacts and a clear update process. Do not block the first TailOps Wormhole UI on that packaging work.
-
-If `wormhole` is missing, open `tailops://wormhole` or the widget Wormhole button and TailOps will show the setup gate with the Homebrew install command. Once installed, the same window can save a shared pairing, pick a file to send, or receive into `~/Desktop/TailOps Inbox`.
-
 ## Liquid Glass And Widget Rendering
 
 The widget takes its whole appearance from macOS instead of drawing its own. Its removable container background is the translucent system fill, so the system glass platter, Light or Dark appearance, the glass tint amount, and the Clear and Tinted widget styles all come from System Settings. Tiles, chips, and text use adaptive system fills and hierarchical styles; status keeps the semantic green, orange, and gray.
@@ -169,7 +153,7 @@ Host SSH chips run `OpenSSHInTerminalIntent`, which opens `ssh://<host>` explici
 
 ## Runtime impact
 
-The widget itself does not ping or poll. The host app reloads it after each refresh; between reloads the widget only schedules entries for display changes (stale after 90 minutes, a stuck refresh timing out, a pending transfer expiring) plus a six-hour safety reload.
+The widget itself does not ping or poll. The host app reloads it after each refresh; between reloads the widget only schedules entries for display changes (stale after 90 minutes, a stuck refresh timing out) plus a six-hour safety reload.
 
 The refresh button saves a request, reloads the widget to show **Refreshing**, then opens `tailops://refresh` to deliver the request to the host app even when it is already running. The timer is the age of the last saved status snapshot; it resets when fresh status is saved. If the host has not saved fresh status within two minutes, the widget shows **Timed out** beside the existing snapshot age. A failed status fetch shows **Failed** and its error instead.
 
@@ -224,10 +208,8 @@ Current follow-up work:
 
 1. Manually verify the widget gear in the live desktop widget after each install.
 2. Improve dashboard action presets and common-port helpers in settings.
-3. Add QR setup and explicit cancellation to the Wormhole flow.
-4. Exercise Wormhole send and receive between two signed, current Mac installs.
-5. Keep menu-bar UI as optional future scope only if the widget cannot cover a workflow.
+3. Keep menu-bar UI as optional future scope only if the widget cannot cover a workflow.
 
-The completed native control-surface plan is archived at `../../../docs/archive/2026-05/2026-05-14-tailops-macos-control-surface.md`. Active Wormhole follow-up remains in `../../../docs/superpowers/plans/2026-07-03-tailops-file-send-upgrade.html`.
+The completed native control-surface plan is archived at `../../../docs/archive/2026-05/2026-05-14-tailops-macos-control-surface.md`.
 
 Wishlist: TailOps Drop Zone.

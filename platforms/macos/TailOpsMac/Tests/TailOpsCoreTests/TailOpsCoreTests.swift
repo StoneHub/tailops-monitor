@@ -223,37 +223,6 @@ final class TailOpsCoreTests: XCTestCase {
         XCTAssertEqual(loaded, snapshot)
     }
 
-    func testWormholeSecretMigrationPreservesKeychainAndScrubsEveryStorageRoot() throws {
-        let rootURL = FileManager.default.temporaryDirectory
-            .appending(path: "TailOpsSecretMigrationTests-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let primaryURL = rootURL.appending(path: "primary", directoryHint: .isDirectory)
-        let fallbackURL = rootURL.appending(path: "fallback", directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: rootURL) }
-        try FileManager.default.createDirectory(at: primaryURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: fallbackURL, withIntermediateDirectories: true)
-
-        let primaryJSON = """
-        {"contacts":[{"id":"ben","displayName":"Ben","pairingID":"pair","sharedSecret":"stale-primary","createdAt":"2026-07-12T00:00:00Z"}],"inboxPath":"~/Desktop/TailOps Inbox","pendingSignalPort":39117}
-        """
-        let fallbackJSON = """
-        {"contacts":[{"id":"ben","displayName":"Ben","pairingID":"pair","sharedSecret":"stale-fallback","createdAt":"2026-07-12T00:00:00Z"},{"id":"monroe","displayName":"Monroe","pairingID":"pair","sharedSecret":"migrate-me","createdAt":"2026-07-12T00:00:00Z"}],"inboxPath":"~/Desktop/TailOps Inbox","pendingSignalPort":39117}
-        """
-        let primaryConfigURL = primaryURL.appending(path: "tailops-wormhole.json")
-        let fallbackConfigURL = fallbackURL.appending(path: "tailops-wormhole.json")
-        try Data(primaryJSON.utf8).write(to: primaryConfigURL)
-        try Data(fallbackJSON.utf8).write(to: fallbackConfigURL)
-
-        let secretStore = InMemoryWormholeSecretStore(secrets: ["ben": "keychain-existing"])
-        let store = SharedSnapshotStore(baseURLs: [primaryURL, fallbackURL])
-        let configuration = try store.loadWormholeConfigurationMigratingSecrets(to: secretStore)
-
-        XCTAssertEqual(configuration?.contacts.first?.id, "ben")
-        XCTAssertEqual(try secretStore.secret(for: "ben"), "keychain-existing")
-        XCTAssertEqual(try secretStore.secret(for: "monroe"), "migrate-me")
-        XCTAssertFalse(try String(contentsOf: primaryConfigURL, encoding: .utf8).contains("sharedSecret"))
-        XCTAssertFalse(try String(contentsOf: fallbackConfigURL, encoding: .utf8).contains("sharedSecret"))
-    }
-
     private func host(
         id: String,
         role: TailnetHost.Role = .peer,
@@ -270,21 +239,5 @@ final class TailOpsCoreTests: XCTestCase {
             lastSeen: nil,
             services: []
         )
-    }
-}
-
-private final class InMemoryWormholeSecretStore: TailOpsWormholeSecretStoring, @unchecked Sendable {
-    private var secrets: [String: String]
-
-    init(secrets: [String: String] = [:]) {
-        self.secrets = secrets
-    }
-
-    func secret(for contactID: String) throws -> String? {
-        secrets[contactID]
-    }
-
-    func save(secret: String, for contactID: String) throws {
-        secrets[contactID] = secret
     }
 }

@@ -36,21 +36,9 @@ _Avoid_: Fleet registry entry, orchestrator
 A serialized view of Fleet nodes that the native host app writes and the widget reads.
 _Avoid_: Live widget state, backend state
 
-**Agent activity**:
-A count of working and waiting coding agents on one host, read on request from that host's Fleet agent observer (`fleet.agent-state/1`). It is shown for a short time after it is read and is never treated as live.
-_Avoid_: Agent monitoring, live agent feed
-
 **Taildrop**:
 Same-account file transfer through Tailscale.
 _Avoid_: Cross-account transfer
-
-**Wormhole transfer**:
-An interactive cross-account file transfer with a paired contact. Both participants must be present.
-_Avoid_: Taildrop, unattended inbox
-
-**Pending notice**:
-Signed, short-lived file metadata that tells a paired Tailnet peer a Wormhole transfer is waiting. It never contains file data or a transfer code.
-_Avoid_: Transfer payload, invitation code
 
 **Installed-widget proof**:
 Evidence that one signed app build is installed and running, and that WidgetKit registered and displayed its matching extension.

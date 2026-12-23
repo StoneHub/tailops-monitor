@@ -9,7 +9,6 @@ TailOps is a macOS-first Tailscale companion. The supported product is the Widge
 | Native macOS app and widget | Supported product | Signed App Group build, installed app, running process, and WidgetKit registration are separate checks |
 | Linux `tailopsd` CLI | Platform project | Versioned read-only observation contract; package, host, install, runtime, and Fleet transport are separate checks |
 | Taildrop Finder Service | Supported same-account transfer path | Requires the local Tailscale CLI and a reachable destination |
-| Magic Wormhole | Interactive cross-account transfer path | Requires the external `wormhole` CLI and both participants to be present |
 | Android Companion (OTP) | Tailnet-only companion app (`platforms/android/`) | On-device OTP extraction, AES-256-GCM over Tailscale, Keychain/Keystore secrets, F-Droid release (`android-v*`) |
 
 TailOps is the live operational client for Monroe's Fleet. The separate private Fleet repository owns durable identity, desired state, runbooks, and dated evidence. TailOps does not import that inventory or treat it as live health. See [ADR-0002](docs/adr/0002-fleet-integration.md).
@@ -31,13 +30,6 @@ Requirements:
 - Xcode 16 or newer
 - the Tailscale CLI
 - an Apple Development team for signed App Group and WidgetKit testing
-- optional Magic Wormhole CLI for cross-account file-transfer trials
-
-Install the optional Wormhole dependency:
-
-```bash
-brew install magic-wormhole
-```
 
 Open the project:
 
@@ -63,16 +55,14 @@ The hidden host app owns active work:
 - runs `tailscale status --json` on launch, on an accepted refresh request, every hour while the app remains alive, and a few seconds after the Mac wakes or its network path changes (at most once a minute);
 - keeps managed Fleet nodes in the shared snapshot while hiding Mullvad provider peers tagged `tag:mullvad-exit-node`;
 - publishes the status snapshot first, then samples online peers with six `tailscale ping` attempts, four peers at a time, at most once per hour;
-- writes snapshots, refresh health, settings, and non-secret Wormhole state to the App Group or local fallback;
-- owns Settings, Finder Services, Wormhole orchestration, and the pending-transfer listener.
+- writes snapshots, refresh health, and settings to the App Group or local fallback;
+- owns Settings, Finder Services, and the Android companion receiver.
 
 The widget shows a single status line when the last refresh failed, Tailscale is off or needs login, Tailscale reports health warnings, or an exit node is in use. Each online host shows its route (Direct, DERP region, or peer relay), and a node key expiring within seven days turns the host into a warning. Offline hosts show no action buttons, and hosts beyond the widget's tile budget collapse into an offline count.
 
 For Linux Fleet nodes that run `tailopsd`, list their SSH host aliases in Settings → General → **Fleet health** (for example `fcfdev`). The host app then refreshes every 15 minutes and reads each node's health-only `/var/lib/tailopsd/host-health.json` over your existing SSH login (batch mode, strict host-key checking, fixed remote command). The node's tile shows a line such as "Healthy · 37 °C · disk 45%"; a failed unit, a nearly full disk, low memory, or heat turns it into a warning with that reason. A node that stops answering keeps its last reading, marked stale after 45 minutes.
 
-TailOps also shows what your coding agents are doing when the Fleet agent observer is installed on a host (it records Claude Code, Codex and OpenClaw sessions from their hooks). The observer writes a counts-only `agent-summary.json`: how many agents are working, waiting, idle or stale, and which harnesses are busy. On every refresh the host app reads this Mac's copy from `~/Library/Application Support/Fleet Observer`, which is one local file read. For hosts listed in Settings → General → **Agent activity**, tapping refresh on the widget fetches `https://<host's MagicDNS name>/fleet/agent-summary.json`, which that host shares read-only on the tailnet with `tailscale serve --set-path /fleet/agent-summary.json <file>`. TailOps never logs in to those hosts and nothing runs on a schedule for them. The tile then shows a line such as "Claw · 1 working" or "2 working · 1 needs you" for 30 minutes, after which the count drops off rather than looking live. A health warning or key expiry still takes the line first.
-
-The widget is passive. It reads shared files when the host app reloads it and otherwise schedules entries only for moments its display changes: the snapshot going stale after 90 minutes, a stuck refresh timing out, or a pending transfer expiring, with a six-hour safety reload. It supports medium, large, and extra-large families. Removing the widget leaves no separate backend process, while quitting the host app stops active refresh work.
+The widget is passive. It reads shared files when the host app reloads it and otherwise schedules entries only for moments its display changes: the snapshot going stale after 90 minutes or a stuck refresh timing out, with a six-hour safety reload. It supports medium, large, and extra-large families. Removing the widget leaves no separate backend process, while quitting the host app stops active refresh work.
 
 ## Actions and settings
 
@@ -115,12 +105,6 @@ A sample file lives at `platforms/macos/TailOpsMac/config/tailops-actions.sample
 ## File transfer
 
 Use Taildrop for same-account devices. The reachable native entry point is the Finder Service named `Send with TailOps`.
-
-Use Magic Wormhole for interactive cross-account transfers. Pairing secrets stay in the device-local Keychain. Shared JSON contains non-secret contact and transfer metadata only. Pending notices never contain file data or a Wormhole transfer code.
-
-The pending-notice client routes to the configured Tailnet node. The receiver listens only after a contact is paired, drops connections from outside the Tailscale address ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), and validates pairing ID, Keychain secret, HMAC, expiry, replay state, and bounded request structure. It does not tie the source address to the specific paired node.
-
-Current Wormhole follow-up work remains in [the file-send upgrade plan](docs/superpowers/plans/2026-07-03-tailops-file-send-upgrade.html).
 
 ## Android companion (OTP forwarding)
 
@@ -167,11 +151,6 @@ Settings → General → **Check for Updates** asks GitHub for the newest releas
 ## Current follow-up work
 
 - Add a host picker and common dashboard presets to Settings.
-- Add explicit QR setup and cancellation controls to the Wormhole flow.
-- Validate Wormhole between two signed, current Mac installs.
-- Fix Wormhole transfers that start near the end of a 15-minute code window: the pending notice expires with the window and the receiver derives the next window's code. Expire notices relative to creation and try `candidateCodes` on receive.
-- Track the running Wormhole send/receive task so it can be cancelled, block concurrent sends, and clear a pending notice after a successful receive.
-- Split `TailOpsWormholeWindowController.swift` into view, pairing editor, transfer coordinator, and a serialized pending-transfer store shared with the listener.
 - Write shared state to one App Group location instead of every candidate directory, with read fallback for migration. This needs installed-widget proof.
 - Decide whether sandboxed distribution justifies a signed helper or XPC path for Tailscale commands.
 - Keep the Finder-based Drop Zone as wishlist work.
@@ -190,3 +169,4 @@ Settings → General → **Check for Updates** asks GitHub for the newest releas
 - [July trust-hardening report](docs/archive/2026-07/2026-07-11-tailops-trust-hardening.html)
 
 TailOps Monitor is available under the [MIT License](LICENSE).
+- [Retire Wormhole and agent counts](docs/adr/0005-retire-wormhole-and-agent-counts.md)

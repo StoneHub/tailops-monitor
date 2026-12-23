@@ -15,33 +15,18 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        do {
-            _ = try SharedSnapshotStore().loadWormholeConfigurationMigratingSecrets()
-        } catch {
-            NSLog("TailOps could not migrate Wormhole secrets to Keychain: %@", error.localizedDescription)
-        }
         NSApp.servicesProvider = TaildropServiceProvider.shared
         NSUpdateDynamicServices()
-        DistributedNotificationCenter.default().addObserver(
-            self,
-            selector: #selector(openWormholeWindowFromDistributedNotification),
-            name: Notification.Name(TailOpsWormholeSignal.notificationName),
-            object: nil
-        )
-        Self.openWormholeWindowIfRequested()
-        TailOpsWormholePendingSignalServer.shared.start()
         TailOpsCompanionReceiverService.shared.start()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         // Activation is a fallback for a queued request if URL delivery was lost.
         Self.refreshIfRequested()
-        Self.openWormholeWindowIfRequested()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         TailOpsCompanionReceiverService.shared.stop()
-        DistributedNotificationCenter.default().removeObserver(self)
         NSAppleEventManager.shared().removeEventHandler(
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
@@ -68,29 +53,6 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    static func openWormholeWindowIfRequested(
-        store: any TailOpsAppGroupRequestStoring = SharedSnapshotStore()
-    ) {
-        guard let request = try? store.loadWormholeOpenRequest() else {
-            return
-        }
-
-        try? store.clearWormholeOpenRequest()
-        guard request.isFresh() else { return }
-        openWormholeWindow(request: request)
-    }
-
-    static func openWormholeWindow(request: TailOpsWormholeOpenRequest? = nil) {
-        TailOpsWormholeWindowController.shared.show(request: request)
-    }
-
-    @objc private func openWormholeWindowFromDistributedNotification(_ notification: Notification) {
-        let store = SharedSnapshotStore()
-        let request = try? store.loadWormholeOpenRequest()
-        try? store.clearWormholeOpenRequest()
-        Self.openWormholeWindow(request: request)
-    }
-
     @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
         guard let urlString = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let url = URL(string: urlString)
@@ -115,8 +77,6 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
             }
         case "companion":
             TailOpsSettingsWindowController.shared.show(section: .companion)
-        case TailOpsWormholeSignal.url.host:
-            openWormholeWindow()
         default:
             return
         }
@@ -136,15 +96,13 @@ struct TailOpsMacApp: App {
             pingProvider: ProcessTailscalePingProvider(),
             healthProvider: SSHFleetHealthProvider(),
             healthSources: { FleetHealthSettings.sources() },
-            agentProvider: FleetAgentActivityProvider(),
-            agentHosts: { FleetAgentSettings.hosts() },
             tailnetStore: store,
             requestStore: store
         )
         let preferencesModel = TailOpsPreferencesModel()
         TailOpsSettingsWindowController.shared.preferencesModel = preferencesModel
         TailOpsHostDetailsWindowController.shared.refreshHandler = { [weak monitor] in
-            await monitor?.refresh(includeRemoteAgents: true)
+            await monitor?.refresh()
         }
         _monitor = StateObject(wrappedValue: monitor)
         _preferencesModel = StateObject(wrappedValue: preferencesModel)

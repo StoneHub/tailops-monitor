@@ -13,11 +13,7 @@ public extension TailnetSnapshot {
             primaryAddress: "100.64.0.1",
             magicDNSName: "monroe-mac.tailnet.ts.net",
             lastSeen: nil,
-            services: [],
-            agents: TailnetAgentActivity(
-                source: nil, collector: "monroe-mac", generatedAt: Date(), readAt: Date(),
-                working: 2, waiting: 1, idle: 1, activeHarnesses: ["claude-code", "codex"]
-            )
+            services: []
         ),
         TailnetHost(
             id: "openclaw",
@@ -31,11 +27,7 @@ public extension TailnetSnapshot {
             services: [
                 TailnetService(label: "OpenClaw", url: URL(string: "http://openclaw.tailnet.ts.net:8080")!)
             ],
-            diagnostics: TailnetHostDiagnostics(ping: .previewDirect),
-            agents: TailnetAgentActivity(
-                source: "openclaw", collector: "openclaw", generatedAt: Date(), readAt: Date(),
-                working: 1, waiting: 0, idle: 2, activeHarnesses: ["openclaw"]
-            )
+            diagnostics: TailnetHostDiagnostics(ping: .previewDirect)
         ),
         TailnetHost(
             id: "router",
@@ -114,36 +106,23 @@ public extension TailnetActionConfiguration {
 public final class InMemoryTailOpsStore: @unchecked Sendable,
     TailnetStateStoring,
     TailOpsSettingsStoring,
-    TailOpsWormholeStateStoring,
     TailOpsAppGroupRequestStoring
 {
     private let lock = NSLock()
     private var snapshot: TailnetSnapshot?
     private var actionConfiguration: TailnetActionConfiguration?
-    private var wormholeConfiguration: TailOpsWormholeConfiguration?
-    private var wormholePendingTransfers: [TailOpsWormholePendingTransfer]
-    private var wormholeSignalReplayRecords: [TailOpsWormholeSignalReplayRecord]
     private var refreshRequest: TailOpsRefreshRequest?
-    private var wormholeOpenRequest: TailOpsWormholeOpenRequest?
     private var refreshHealth: TailOpsRefreshHealth?
 
     public init(
         snapshot: TailnetSnapshot? = nil,
         actionConfiguration: TailnetActionConfiguration? = nil,
-        wormholeConfiguration: TailOpsWormholeConfiguration? = nil,
-        wormholePendingTransfers: [TailOpsWormholePendingTransfer] = [],
-        wormholeSignalReplayRecords: [TailOpsWormholeSignalReplayRecord] = [],
         refreshRequest: TailOpsRefreshRequest? = nil,
-        wormholeOpenRequest: TailOpsWormholeOpenRequest? = nil,
         refreshHealth: TailOpsRefreshHealth? = nil
     ) {
         self.snapshot = snapshot
         self.actionConfiguration = actionConfiguration
-        self.wormholeConfiguration = wormholeConfiguration
-        self.wormholePendingTransfers = wormholePendingTransfers
-        self.wormholeSignalReplayRecords = wormholeSignalReplayRecords
         self.refreshRequest = refreshRequest
-        self.wormholeOpenRequest = wormholeOpenRequest
         self.refreshHealth = refreshHealth
     }
 
@@ -171,45 +150,6 @@ public final class InMemoryTailOpsStore: @unchecked Sendable,
         withLock { actionConfiguration = configuration }
     }
 
-    public func loadWormholeConfiguration() throws -> TailOpsWormholeConfiguration? {
-        withLock { wormholeConfiguration }
-    }
-
-    public func loadWormholeConfigurationMigratingSecrets(
-        to secretStore: any TailOpsWormholeSecretStoring
-    ) throws -> TailOpsWormholeConfiguration? {
-        withLock { wormholeConfiguration }
-    }
-
-    public func saveWormholeConfiguration(_ configuration: TailOpsWormholeConfiguration) throws {
-        withLock { wormholeConfiguration = configuration }
-    }
-
-    public func loadWormholePendingTransfers() throws -> [TailOpsWormholePendingTransfer] {
-        withLock { wormholePendingTransfers.filter { !$0.isExpired() } }
-    }
-
-    public func saveWormholePendingTransfers(_ transfers: [TailOpsWormholePendingTransfer]) throws {
-        withLock { wormholePendingTransfers = transfers.filter { !$0.isExpired() } }
-    }
-
-    public func loadWormholeSignalReplayRecords(
-        at date: Date
-    ) throws -> [TailOpsWormholeSignalReplayRecord] {
-        withLock {
-            Array(wormholeSignalReplayRecords.filter { $0.expiresAt > date }.suffix(256))
-        }
-    }
-
-    public func saveWormholeSignalReplayRecords(
-        _ records: [TailOpsWormholeSignalReplayRecord],
-        at date: Date
-    ) throws {
-        withLock {
-            wormholeSignalReplayRecords = Array(records.filter { $0.expiresAt > date }.suffix(256))
-        }
-    }
-
     public func loadRefreshRequest() throws -> TailOpsRefreshRequest? {
         withLock { refreshRequest }
     }
@@ -220,18 +160,6 @@ public final class InMemoryTailOpsStore: @unchecked Sendable,
 
     public func clearRefreshRequest() throws {
         withLock { refreshRequest = nil }
-    }
-
-    public func loadWormholeOpenRequest() throws -> TailOpsWormholeOpenRequest? {
-        withLock { wormholeOpenRequest }
-    }
-
-    public func saveWormholeOpenRequest(_ request: TailOpsWormholeOpenRequest) throws {
-        withLock { wormholeOpenRequest = request }
-    }
-
-    public func clearWormholeOpenRequest() throws {
-        withLock { wormholeOpenRequest = nil }
     }
 
     private func withLock<Result>(_ operation: () throws -> Result) rethrows -> Result {

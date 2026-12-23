@@ -120,12 +120,11 @@ struct TailOpsSettingsView: View {
                 appControls
                 TailOpsUpdatePanel(updater: TailOpsAppUpdater.shared)
                 FleetHealthPanel()
-                FleetAgentPanel()
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Widget-first by design", systemImage: "rectangle.3.group")
                         .font(.headline)
-                    Text("The hidden host app refreshes shared tailnet state and services widget actions. Settings and Wormhole open only when requested.")
+                    Text("The hidden host app refreshes shared tailnet state and services widget actions. Settings opens only when requested.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -387,27 +386,6 @@ private struct FleetHealthPanel: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .tailOpsGlassPanel(tint: .blue)
-    }
-}
-
-/// Tailnet hosts whose Fleet agent counts TailOps fetches when you tap refresh.
-private struct FleetAgentPanel: View {
-    @AppStorage(FleetAgentSettings.hostsKey) private var hosts = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Agent activity", systemImage: "person.2.wave.2")
-                .font(.headline)
-            TextField("Tailnet hosts, e.g. fcfdev", text: $hosts)
-                .textFieldStyle(.roundedBorder)
-            Text("This Mac's own agents show when the Fleet agent observer is installed here. For each host listed, tapping refresh on the widget fetches the counts-only summary that host shares read-only on your tailnet (https://host\(TailnetAgentActivity.summaryPath)); TailOps never logs in to it. Counts stay on the tile for 30 minutes.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tailOpsGlassPanel(tint: .purple)
     }
 }
 

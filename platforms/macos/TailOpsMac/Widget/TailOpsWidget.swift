@@ -22,17 +22,13 @@ struct TailOpsEntry: TimelineEntry {
     let snapshot: TailnetSnapshot
     let actionConfiguration: TailnetActionConfiguration
     let refreshHealth: TailOpsRefreshHealth
-    let wormholeConfiguration: TailOpsWormholeConfiguration
-    let pendingWormholeTransfers: [TailOpsWormholePendingTransfer]
 
     func at(_ date: Date) -> TailOpsEntry {
         TailOpsEntry(
             date: date,
             snapshot: snapshot,
             actionConfiguration: actionConfiguration,
-            refreshHealth: refreshHealth,
-            wormholeConfiguration: wormholeConfiguration,
-            pendingWormholeTransfers: pendingWormholeTransfers
+            refreshHealth: refreshHealth
         )
     }
 }
@@ -43,9 +39,7 @@ struct TailOpsTimelineProvider: TimelineProvider {
             date: Date(),
             snapshot: TailnetSnapshot(hosts: []),
             actionConfiguration: TailnetActionConfiguration(),
-            refreshHealth: TailOpsRefreshHealth(),
-            wormholeConfiguration: TailOpsWormholeConfiguration(),
-            pendingWormholeTransfers: []
+            refreshHealth: TailOpsRefreshHealth()
         )
     }
 
@@ -55,16 +49,13 @@ struct TailOpsTimelineProvider: TimelineProvider {
 
     /// The host app reloads timelines after every refresh, so the widget does not
     /// poll. It only adds entries for moments its own display changes: the
-    /// snapshot going stale, a stuck refresh timing out, or a pending transfer
-    /// expiring.
+    /// snapshot going stale or a stuck refresh timing out.
     func getTimeline(in context: Context, completion: @escaping (Timeline<TailOpsEntry>) -> Void) {
         let entry = entry()
         let dates = TailOpsWidgetSchedule.entryDates(
             now: entry.date,
             snapshotGeneratedAt: entry.snapshot.hosts.isEmpty ? nil : entry.snapshot.generatedAt,
-            refreshHealth: entry.refreshHealth,
-            pendingTransferExpiries: entry.pendingWormholeTransfers.map(\.expiresAt),
-            agentActivityHidesAt: entry.snapshot.hosts.compactMap { $0.agents?.hidesAt }
+            refreshHealth: entry.refreshHealth
         )
         let entries = dates.map { entry.at($0) }
         let safetyReload = entry.date.addingTimeInterval(TailOpsWidgetSchedule.safetyReloadInterval)
@@ -78,9 +69,7 @@ struct TailOpsTimelineProvider: TimelineProvider {
             snapshot: (try? store.load()) ?? TailnetSnapshot(hosts: []),
             actionConfiguration: (try? store.loadActionConfiguration()) ?? TailnetActionConfiguration(),
             refreshHealth: ((try? store.loadRefreshHealth()) ?? TailOpsRefreshHealth())
-                .including(try? store.loadRefreshRequest()),
-            wormholeConfiguration: (try? store.loadWormholeConfiguration()) ?? TailOpsWormholeConfiguration(),
-            pendingWormholeTransfers: (try? store.loadWormholePendingTransfers()) ?? []
+                .including(try? store.loadRefreshRequest())
         )
     }
 }
@@ -153,8 +142,6 @@ struct TailOpsWidgetView: View {
                 WidgetHostStatusGrid(
                     hosts: gridHosts,
                     actionCatalog: actionCatalog,
-                    wormholeConfiguration: entry.wormholeConfiguration,
-                    pendingTransfers: entry.pendingWormholeTransfers,
                     referenceDate: entry.date,
                     style: gridStyle
                 )
@@ -167,11 +154,6 @@ struct TailOpsWidgetView: View {
                         WidgetHostActionRow(
                             host: host,
                             actions: actionCatalog.actions(for: host),
-                            wormholeContact: entry.wormholeConfiguration.contact(for: host),
-                            pendingTransfer: entry.pendingWormholeTransfers.pendingTransfer(
-                                for: entry.wormholeConfiguration.contact(for: host),
-                                at: entry.date
-                            ),
                             isCompact: usesCompactRows,
                             showsActionTitles: family == .systemMedium,
                             referenceDate: entry.date
@@ -536,12 +518,6 @@ private extension TailnetHost {
         return keyExpiryText(at: date)
     }
 
-    /// The agent observer's last count for this host, while it is recent enough to show.
-    func agentText(at date: Date) -> String? {
-        guard let agents, agents.isShown(at: date) else { return nil }
-        return agents.summaryText
-    }
-
     var hasHealthWarnings: Bool {
         !(health?.activeWarnings.isEmpty ?? true)
     }
@@ -640,8 +616,6 @@ private extension TailnetHost.Status {
 private struct WidgetHostStatusGrid: View {
     let hosts: [TailnetHost]
     let actionCatalog: HostActionCatalog
-    let wormholeConfiguration: TailOpsWormholeConfiguration
-    let pendingTransfers: [TailOpsWormholePendingTransfer]
     let referenceDate: Date
     let style: Style
 
@@ -673,11 +647,6 @@ private struct WidgetHostStatusGrid: View {
                 WidgetHostStatusTile(
                     host: host,
                     actions: actionCatalog.actions(for: host),
-                    wormholeContact: wormholeConfiguration.contact(for: host),
-                    pendingTransfer: pendingTransfers.pendingTransfer(
-                        for: wormholeConfiguration.contact(for: host),
-                        at: referenceDate
-                    ),
                     style: style,
                     referenceDate: referenceDate
                 )
@@ -689,8 +658,6 @@ private struct WidgetHostStatusGrid: View {
 private struct WidgetHostStatusTile: View {
     let host: TailnetHost
     let actions: [HostAction]
-    let wormholeContact: TailOpsWormholeContact?
-    let pendingTransfer: TailOpsWormholePendingTransfer?
     let style: WidgetHostStatusGrid.Style
     let referenceDate: Date
 
@@ -745,25 +712,8 @@ private struct WidgetHostStatusTile: View {
                     .frame(minHeight: 17, alignment: .leading)
             }
 
-            if let pendingTransfer {
-                Text("Pending \(pendingTransfer.fileName)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.tint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-            }
-
-            if host.status != .offline || pendingTransfer != nil {
+            if host.status != .offline {
                 HStack(spacing: 5) {
-                    if let wormholeContact {
-                        WidgetWormholeChip(mode: .send, contact: wormholeContact, showsTitle: showsChipTitles)
-                        WidgetWormholeChip(
-                            mode: .receive,
-                            contact: wormholeContact,
-                            pendingTransfer: pendingTransfer,
-                            showsTitle: showsChipTitles
-                        )
-                    }
                     ForEach(Array(visibleActions.enumerated()), id: \.offset) { _, action in
                         WidgetActionChip(action: action, showsTitle: showsChipTitles)
                     }
@@ -781,11 +731,11 @@ private struct WidgetHostStatusTile: View {
         )
         .padding(.horizontal, style.tileHorizontalPadding)
         .padding(.vertical, style.tileVerticalPadding)
-        .widgetChromeTile(highlighted: pendingTransfer != nil)
+        .widgetChromeTile()
     }
 
     private var detailText: String {
-        host.attentionText(at: referenceDate) ?? host.agentText(at: referenceDate) ?? host.health?.summaryText
+        host.attentionText(at: referenceDate) ?? host.health?.summaryText
             ?? host.primaryAddress ?? host.magicDNSName
             ?? host.operatingSystem ?? "No address"
     }
@@ -795,8 +745,7 @@ private struct WidgetHostStatusTile: View {
     }
 
     private var showsChipTitles: Bool {
-        let chipCount = visibleActions.count + (wormholeContact == nil ? 0 : 2)
-        return chipCount <= style.maximumTitledChips
+        visibleActions.count <= style.maximumTitledChips
     }
 
     private var pingText: String? {
@@ -826,8 +775,6 @@ private struct WidgetHostStatusTile: View {
 private struct WidgetHostActionRow: View {
     let host: TailnetHost
     let actions: [HostAction]
-    let wormholeContact: TailOpsWormholeContact?
-    let pendingTransfer: TailOpsWormholePendingTransfer?
     let isCompact: Bool
     let showsActionTitles: Bool
     let referenceDate: Date
@@ -856,12 +803,6 @@ private struct WidgetHostActionRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                if let pendingTransfer {
-                    Text("Pending \(pendingTransfer.fileName)")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.tint)
-                        .lineLimit(1)
-                }
             }
 
             Spacer(minLength: 6)
@@ -875,17 +816,8 @@ private struct WidgetHostActionRow: View {
             }
 
             HStack(spacing: 4) {
-                if let wormholeContact {
-                    WidgetWormholeChip(mode: .send, contact: wormholeContact, showsTitle: showsChipTitles)
-                    WidgetWormholeChip(
-                        mode: .receive,
-                        contact: wormholeContact,
-                        pendingTransfer: pendingTransfer,
-                        showsTitle: showsChipTitles
-                    )
-                }
                 ForEach(Array(visibleActions.enumerated()), id: \.offset) { _, action in
-                    WidgetActionChip(action: action, showsTitle: showsChipTitles)
+                    WidgetActionChip(action: action, showsTitle: showsActionTitles)
                 }
             }
         }
@@ -901,25 +833,16 @@ private struct WidgetHostActionRow: View {
                     .allowsHitTesting(false)
             }
         }
-        .widgetChromeTile(cornerRadius: 11, highlighted: pendingTransfer != nil)
+        .widgetChromeTile(cornerRadius: 11)
     }
 
     private var visibleActions: ArraySlice<HostAction> {
         actions.prefix(2)
     }
 
-    /// A row has room for two titled chips; more squeeze the titles out.
-    private var showsChipTitles: Bool {
-        let chipCount = visibleActions.count + (wormholeContact == nil ? 0 : 2)
-        return showsActionTitles && chipCount <= 2
-    }
-
     private var detailText: String {
         if let attentionText = host.attentionText(at: referenceDate) {
             return attentionText
-        }
-        if let agentText = host.agentText(at: referenceDate) {
-            return agentText
         }
         let address = host.primaryAddress ?? host.magicDNSName ?? host.status.rawValue
         guard let route = host.activeRouteLabel else { return address }
@@ -932,95 +855,6 @@ private struct WidgetHostActionRow: View {
         }
 
         return "\(latest.formatted(.number.precision(.fractionLength(0...0)))) ms"
-    }
-}
-
-private struct WidgetWormholeChip: View {
-    let mode: TailOpsWormholeOpenRequest.Mode
-    let contact: TailOpsWormholeContact
-    var pendingTransfer: TailOpsWormholePendingTransfer?
-    var showsTitle = false
-
-    var body: some View {
-        Button(intent: OpenTailOpsWormholeIntent(
-            mode: mode,
-            contactID: contact.id,
-            pendingTransferID: mode == .receive ? pendingTransfer?.id : nil
-        )) {
-            WidgetChromePill(prominence: pendingTransfer == nil ? .tinted : .selected, iconOnly: !showsTitle) {
-                HStack(spacing: 4) {
-                    Image(systemName: systemImage)
-                        .frame(width: 18, height: 18)
-                    if showsTitle {
-                        Text(title)
-                            .minimumScaleFactor(0.75)
-                    }
-                }
-            }
-            .accessibilityLabel("\(title) with \(contact.displayName)")
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var title: String {
-        switch mode {
-        case .send:
-            return "Send"
-        case .receive:
-            return "Receive"
-        }
-    }
-
-    private var systemImage: String {
-        switch mode {
-        case .send:
-            return "paperplane"
-        case .receive:
-            return "tray.and.arrow.down"
-        }
-    }
-}
-
-private extension [TailOpsWormholePendingTransfer] {
-    /// Uses the entry's date, not the clock: WidgetKit renders future entries ahead of time.
-    func pendingTransfer(for contact: TailOpsWormholeContact?, at date: Date) -> TailOpsWormholePendingTransfer? {
-        guard let contact else { return nil }
-        return first {
-            !$0.isExpired(at: date)
-                && ($0.contactID == contact.id || $0.pairingID == contact.pairingID)
-                && $0.direction == .incoming
-        }
-    }
-
-    static var previewBen: [TailOpsWormholePendingTransfer] {
-        [
-            TailOpsWormholePendingTransfer(
-                contactID: "ben",
-                pairingID: "monroe-ben",
-                senderName: "Monroe",
-                fileName: "prompt.md",
-                fileSizeBytes: 2048,
-                direction: .incoming,
-                expiresAt: Date().addingTimeInterval(900)
-            )
-        ]
-    }
-}
-
-private extension TailOpsWormholeConfiguration {
-    func contact(for host: TailnetHost) -> TailOpsWormholeContact? {
-        contacts.first { $0.tailnetNodeID == host.id }
-    }
-
-    static var previewBen: TailOpsWormholeConfiguration {
-        TailOpsWormholeConfiguration(contacts: [
-            TailOpsWormholeContact(
-                id: "ben",
-                displayName: "Ben",
-                pairingID: "monroe-ben",
-                tailnetNodeID: "peer-ben"
-            )
-        ])
     }
 }
 
@@ -1155,9 +989,7 @@ private struct WidgetActionChip: View {
             date: .now,
             snapshot: .preview,
             actionConfiguration: .preview,
-            refreshHealth: TailOpsRefreshHealth(lastSuccessAt: .now),
-            wormholeConfiguration: .previewBen,
-            pendingWormholeTransfers: .previewBen
+            refreshHealth: TailOpsRefreshHealth(lastSuccessAt: .now)
         ),
         family: .systemMedium
     )
@@ -1167,12 +999,12 @@ private struct WidgetActionChip: View {
 #Preview("Medium", as: .systemMedium) {
     TailOpsWidget()
 } timeline: {
-    TailOpsEntry(date: .now, snapshot: .preview, actionConfiguration: .preview, refreshHealth: TailOpsRefreshHealth(lastSuccessAt: .now), wormholeConfiguration: .previewBen, pendingWormholeTransfers: .previewBen)
+    TailOpsEntry(date: .now, snapshot: .preview, actionConfiguration: .preview, refreshHealth: TailOpsRefreshHealth(lastSuccessAt: .now))
 }
 
 #Preview("Large", as: .systemLarge) {
     TailOpsWidget()
 } timeline: {
-    TailOpsEntry(date: .now, snapshot: .preview, actionConfiguration: .preview, refreshHealth: TailOpsRefreshHealth(lastSuccessAt: .now), wormholeConfiguration: .previewBen, pendingWormholeTransfers: .previewBen)
+    TailOpsEntry(date: .now, snapshot: .preview, actionConfiguration: .preview, refreshHealth: TailOpsRefreshHealth(lastSuccessAt: .now))
 }
 #endif
