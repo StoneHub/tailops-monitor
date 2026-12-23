@@ -51,8 +51,7 @@ function collectorName(status) {
 
 /**
  * The shareable subset of an observation: the collector's health and node counts,
- * without the peer list or any addresses. Readable by the node's local accounts so a
- * controller can fetch it over its existing SSH login.
+ * without the peer list or any addresses, so it can be shared with the tailnet.
  */
 export function buildHostHealthDocument(observation) {
   return {

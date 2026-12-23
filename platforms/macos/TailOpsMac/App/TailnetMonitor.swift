@@ -120,8 +120,8 @@ final class TailnetMonitor: NSObject, ObservableObject {
             ))
             reloadWidget()
 
-            // Second phase: node health over SSH and the hourly ping burst run together.
-            async let freshHealth = nodeHealth(from: sources)
+            // Second phase: node health and the hourly ping burst run together.
+            async let freshHealth = nodeHealth(from: Self.onlinePeers(named: sources, in: parsed))
             var mergedPings = previousPings
             var pingsChanged = false
             if let pingProvider, shouldRefreshPingDiagnostics(now: Date()) {
@@ -311,12 +311,19 @@ final class TailnetMonitor: NSObject, ObservableObject {
         healthProvider != nil && !healthSources().isEmpty ? min(interval, healthRefreshInterval) : interval
     }
 
+    /// Offline nodes are left out; asking one would only time out.
+    private static func onlinePeers(named names: [String], in snapshot: TailnetSnapshot) -> [TailnetHost] {
+        names.compactMap { name in
+            snapshot.hosts.first { $0.role == .peer && $0.status != .offline && $0.isNamed(name) }
+        }
+    }
+
     /// Reads each configured node's health concurrently; unreachable nodes are skipped.
-    private func nodeHealth(from sources: [String]) async -> [TailnetNodeHealth] {
-        guard let healthProvider, !sources.isEmpty else { return [] }
+    private func nodeHealth(from nodes: [TailnetHost]) async -> [TailnetNodeHealth] {
+        guard let healthProvider, !nodes.isEmpty else { return [] }
         return await withTaskGroup(of: TailnetNodeHealth?.self) { group in
-            for source in sources {
-                group.addTask { try? await healthProvider.health(from: source) }
+            for node in nodes {
+                group.addTask { try? await healthProvider.health(of: node) }
             }
             var readings: [TailnetNodeHealth] = []
             for await reading in group {

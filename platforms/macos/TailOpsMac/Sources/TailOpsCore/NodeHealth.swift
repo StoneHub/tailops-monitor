@@ -84,9 +84,16 @@ public struct TailnetNodeHealth: Codable, Equatable, Sendable {
     }
 
     public func matches(_ host: TailnetHost) -> Bool {
-        let name = collector.lowercased()
-        return host.name.lowercased() == name
-            || host.magicDNSName?.lowercased().hasPrefix(name + ".") == true
+        host.isNamed(collector)
+    }
+}
+
+public extension TailnetHost {
+    /// Whether `name` is this host's name, its MagicDNS name, or that name's first label.
+    func isNamed(_ name: String) -> Bool {
+        let wanted = name.lowercased()
+        let dnsName = magicDNSName?.lowercased()
+        return self.name.lowercased() == wanted || dnsName == wanted || dnsName?.hasPrefix(wanted + ".") == true
     }
 }
 

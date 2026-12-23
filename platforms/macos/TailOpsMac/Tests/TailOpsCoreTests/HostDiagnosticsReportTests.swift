@@ -141,7 +141,7 @@ final class HostDiagnosticsReportTests: XCTestCase {
 
         XCTAssertTrue(details.contains("Status: Stale health"))
         XCTAssertTrue(details.contains("- Health reading is stale"))
-        XCTAssertTrue(details.contains("ssh fcfdev.tailnet.ts.net 'systemctl status tailopsd.timer tailopsd.service --no-pager'"))
+        XCTAssertTrue(details.contains("ssh fcfdev.tailnet.ts.net 'systemctl status tailopsd.timer tailopsd.service --no-pager; tailscale serve status'"))
     }
 
     func testDiagnosticDetailsHandlesExpiringKeyOnMobileWithoutSSHCommand() {

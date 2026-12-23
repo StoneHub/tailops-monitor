@@ -95,5 +95,11 @@ final class NodeHealthTests: XCTestCase {
 
         XCTAssertTrue(health.matches(host))
         XCTAssertFalse(health.matches(other))
+        // Settings accepts any of the names Tailscale shows for a host.
+        for name in ["fcf dev box", "FCFDEV", "fcfdev.tail8797e7.ts.net"] {
+            XCTAssertTrue(host.isNamed(name), name)
+        }
+        XCTAssertFalse(host.isNamed("fcfdev.other.ts.net"))
+        XCTAssertFalse(host.isNamed(""))
     }
 }

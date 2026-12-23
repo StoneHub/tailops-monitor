@@ -185,6 +185,22 @@ final class TailnetMonitorRefreshTests: XCTestCase {
         XCTAssertEqual(second.health?.collector, "peer-1")
     }
 
+    func testOnlyConfiguredOnlinePeersAreAskedForHealth() async throws {
+        let provider = FakeHealthProvider()
+        let monitor = TailnetMonitor(
+            statusProvider: FakeStatusProvider(peerCount: 3, offlinePeers: [2]),
+            healthProvider: provider,
+            healthSources: { ["PEER-1", "peer-2", "this-mac", "not-on-tailnet"] },
+            tailnetStore: RecordingTailnetStore(),
+            requestStore: InMemoryTailOpsStore()
+        )
+
+        await monitor.refresh()
+
+        let asked = await provider.askedHostNames
+        XCTAssertEqual(asked, ["peer-1"])
+    }
+
     private func makeMonitor(
         peerCount: Int,
         pingProvider: FakePingProvider,
@@ -203,11 +219,12 @@ final class TailnetMonitorRefreshTests: XCTestCase {
 
 private struct FakeStatusProvider: TailscaleStatusProviding {
     let peerCount: Int
+    var offlinePeers: Set<Int> = []
 
     func statusJSON() async throws -> Data {
         let peers = (1...peerCount).map { index in
             """
-            "peer-\(index)": { "ID": "peer-\(index)", "HostName": "peer-\(index)", "TailscaleIPs": ["100.64.0.\(10 + index)"], "Online": true }
+            "peer-\(index)": { "ID": "peer-\(index)", "HostName": "peer-\(index)", "TailscaleIPs": ["100.64.0.\(10 + index)"], "Online": \(!offlinePeers.contains(index)) }
             """
         }
         return Data(
@@ -244,12 +261,14 @@ private struct ExpiringKeyStatusProvider: TailscaleStatusProviding {
 
 private actor FakeHealthProvider: FleetHealthProviding {
     private var reading: TailnetNodeHealth?
+    private(set) var askedHostNames: [String] = []
 
     func set(_ reading: TailnetNodeHealth?) {
         self.reading = reading
     }
 
-    func health(from source: String) async throws -> TailnetNodeHealth {
+    func health(of host: TailnetHost) async throws -> TailnetNodeHealth {
+        askedHostNames.append(host.name)
         guard let reading else { throw TailscaleStatusError.commandFailed("unreachable") }
         return reading
     }

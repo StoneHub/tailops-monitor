@@ -36,7 +36,7 @@ Many services run under a person's account rather than the system's, and an acco
 sudo node bin/tailopsd.js user-units
 ```
 
-`--health-output PATH` also writes a health-only document (`tailops.host-health`) with the collector, node counts, and host health but no peer list or addresses, at mode 644. The systemd unit writes it to `/var/lib/tailopsd/host-health.json`; TailOps on a Mac reads that file over the controller's existing SSH login to show the node's health in its widget.
+`--health-output PATH` also writes a health-only document (`tailops.host-health`) with the collector, node counts, and host health but no peer list or addresses, at mode 644. The systemd unit writes it to `/var/lib/tailopsd/host-health.json`; share it on your tailnet and TailOps on a Mac shows the node's health in its widget. The [runbook](../../../docs/runbooks/linux-tailopsd.md#share-the-health-reading) has the command.
 
 Mullvad exit nodes carrying `tag:mullvad-exit-node` are excluded by default. Include provider infrastructure only for diagnostics:
 
