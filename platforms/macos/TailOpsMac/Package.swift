@@ -42,6 +42,7 @@ let package = Package(
             exclude: ["TailOpsMacApp.swift"],
             sources: [
                 "BoundedProcessRunner.swift",
+                "HostFixStarter.swift",
                 "TaildropServiceProvider.swift",
                 "TailscaleStatusProvider.swift",
                 "TailOpsActionSettingsModel.swift",

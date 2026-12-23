@@ -168,15 +168,23 @@ public struct TailnetSnapshot: Codable, Equatable, Sendable {
     public let generatedAt: Date
     /// Tailnet-wide state from the same status read; nil for snapshots saved by older builds.
     public let health: TailnetHealth?
+    /// Whether the app is set up to start an agent, so the widget knows to show Fix.
+    public var offersFix: Bool?
 
-    public init(hosts: [TailnetHost], generatedAt: Date = Date(), health: TailnetHealth? = nil) {
+    public init(
+        hosts: [TailnetHost],
+        generatedAt: Date = Date(),
+        health: TailnetHealth? = nil,
+        offersFix: Bool? = nil
+    ) {
         self.hosts = hosts
         self.generatedAt = generatedAt
         self.health = health
+        self.offersFix = offersFix
     }
 
     public func withHosts(_ hosts: [TailnetHost]) -> TailnetSnapshot {
-        TailnetSnapshot(hosts: hosts, generatedAt: generatedAt, health: health)
+        TailnetSnapshot(hosts: hosts, generatedAt: generatedAt, health: health, offersFix: offersFix)
     }
 }
 

@@ -62,6 +62,8 @@ The widget shows a single status line when the last refresh failed, Tailscale is
 
 For Linux Fleet nodes that run `tailopsd`, [share the health file](docs/runbooks/linux-tailopsd.md#share-the-health-reading) on your tailnet, then list the nodes' Tailscale names in Settings → General → **Fleet health** (for example `home-server`). The host app then refreshes every 15 minutes and reads `https://<node>/fleet/host-health.json` from each one that is online. It does not log in to the node, so nothing asks for a key after the Mac sleeps. The node's tile shows a line such as "Healthy · 37 °C · disk 45%"; a failing service, a nearly full disk, low memory, or heat turns it into a warning with that reason. A node that stops answering keeps its last reading, marked stale after 45 minutes.
 
+A host that needs attention shows why. Click the message for Host Details, or copy the whole report. If you use [T3 Code](https://t3.codes), enter one of its project folders in Settings → General → **Fix button**, and every such host also gets **Fix**: one click starts a T3 Code thread in that project with the host's report, then opens it. A second click within the hour opens the same thread, not another agent. The agent is told to look first and ask before it changes anything. That is an instruction, not a lock, so T3 Code's permission mode still decides what the agent can do. Only a click starts one: opening `tailops://fix` by itself does nothing, and Shortcuts and Siri do not offer it.
+
 The widget is passive. It reads shared files when the host app reloads it and otherwise schedules entries only for moments its display changes: the snapshot going stale after 90 minutes or a stuck refresh timing out, with a six-hour safety reload. It supports medium, large, and extra-large families. Removing the widget leaves no separate backend process, while quitting the host app stops active refresh work.
 
 ## Actions and settings
@@ -162,6 +164,7 @@ Settings → General → **Check for Updates** asks GitHub for the newest releas
 - [Fleet registry and live-state ownership](docs/adr/0002-fleet-integration.md)
 - [Linux Fleet observation CLI](docs/adr/0003-linux-fleet-observation-cli.md)
 - [Retire the browser dashboard](docs/adr/0004-retire-browser-dashboard.md)
+- [Retire Wormhole and agent counts](docs/adr/0005-retire-wormhole-and-agent-counts.md)
 - [April browser concept](docs/archive/2026-04/2026-04-29-tailops-monitor-design.md)
 - [April implementation plan](docs/archive/2026-04/2026-04-29-tailops-monitor-implementation.md)
 - [May native control-surface plan](docs/archive/2026-05/2026-05-14-tailops-macos-control-surface.md)
@@ -169,4 +172,3 @@ Settings → General → **Check for Updates** asks GitHub for the newest releas
 - [July trust-hardening report](docs/archive/2026-07/2026-07-11-tailops-trust-hardening.html)
 
 TailOps Monitor is available under the [MIT License](LICENSE).
-- [Retire Wormhole and agent counts](docs/adr/0005-retire-wormhole-and-agent-counts.md)

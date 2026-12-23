@@ -208,6 +208,24 @@ final class TailnetMonitorRefreshTests: XCTestCase {
         XCTAssertNil(store.savedSnapshots.last?.hosts.first { $0.id == "peer-1" }?.health)
     }
 
+    func testEverySnapshotTellsTheWidgetWhetherToShowFix() async throws {
+        for offersFix in [true, false] {
+            let store = RecordingTailnetStore()
+            let monitor = TailnetMonitor(
+                statusProvider: FakeStatusProvider(peerCount: 1),
+                healthProvider: FakeHealthProvider(),
+                healthSources: { ["peer-1"] },
+                offersFix: { offersFix },
+                tailnetStore: store,
+                requestStore: InMemoryTailOpsStore()
+            )
+
+            await monitor.refresh()
+
+            XCTAssertEqual(store.savedSnapshots.map(\.offersFix), [offersFix, offersFix])
+        }
+    }
+
     func testOnlyConfiguredOnlinePeersAreAskedForHealth() async throws {
         let provider = FakeHealthProvider()
         let monitor = TailnetMonitor(

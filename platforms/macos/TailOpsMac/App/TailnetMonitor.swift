@@ -18,6 +18,7 @@ final class TailnetMonitor: NSObject, ObservableObject {
     private let pingProvider: TailscalePingProviding?
     private let healthProvider: FleetHealthProviding?
     private let healthSources: @MainActor () -> [String]
+    private let offersFix: @MainActor () -> Bool
     private let parser = TailnetSnapshotParser()
     private let tailnetStore: any TailnetStateStoring
     private let requestStore: any TailOpsAppGroupRequestStoring
@@ -42,6 +43,7 @@ final class TailnetMonitor: NSObject, ObservableObject {
         pingProvider: TailscalePingProviding? = nil,
         healthProvider: FleetHealthProviding? = nil,
         healthSources: @escaping @MainActor () -> [String] = { [] },
+        offersFix: @escaping @MainActor () -> Bool = { false },
         tailnetStore: any TailnetStateStoring,
         requestStore: any TailOpsAppGroupRequestStoring,
         initialSnapshot: TailnetSnapshot? = nil
@@ -50,6 +52,7 @@ final class TailnetMonitor: NSObject, ObservableObject {
         self.pingProvider = pingProvider
         self.healthProvider = healthProvider
         self.healthSources = healthSources
+        self.offersFix = offersFix
         self.tailnetStore = tailnetStore
         self.requestStore = requestStore
         super.init()
@@ -259,6 +262,8 @@ final class TailnetMonitor: NSObject, ObservableObject {
     }
 
     private func publish(_ nextSnapshot: TailnetSnapshot) throws {
+        var nextSnapshot = nextSnapshot
+        nextSnapshot.offersFix = offersFix()
         snapshot = nextSnapshot
         try tailnetStore.save(nextSnapshot)
         NotificationCenter.default.post(name: .tailOpsSnapshotDidUpdate, object: nextSnapshot)

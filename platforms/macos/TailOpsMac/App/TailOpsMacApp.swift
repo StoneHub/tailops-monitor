@@ -75,6 +75,8 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
             if let hostID = TailOpsHostDetailsSignal.hostID(from: url) {
                 TailOpsHostDetailsWindowController.shared.show(hostID: hostID)
             }
+        case TailOpsFixSignal.url.host:
+            Task { await HostFixStarter.shared.startRequestedFix() }
         case "companion":
             TailOpsSettingsWindowController.shared.show(section: .companion)
         default:
@@ -96,6 +98,7 @@ struct TailOpsMacApp: App {
             pingProvider: ProcessTailscalePingProvider(),
             healthProvider: SharedFleetHealthProvider(),
             healthSources: { FleetHealthSettings.sources() },
+            offersFix: { HostFixStarter.shared.isAvailable },
             tailnetStore: store,
             requestStore: store
         )

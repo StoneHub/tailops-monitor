@@ -207,6 +207,7 @@ final class TailOpsHostDetailsModel: NSObject, ObservableObject {
 
 struct TailOpsHostDetailsView: View {
     @ObservedObject var model: TailOpsHostDetailsModel
+    @ObservedObject var fixStarter = HostFixStarter.shared
     @State private var showsDetailsPreview = false
 
     var body: some View {
@@ -220,7 +221,7 @@ struct TailOpsHostDetailsView: View {
                             hostHeader(host)
 
                             let issues = host.attentionIssues()
-                            if !issues.isEmpty || !(host.health?.failedUnits.isEmpty ?? true) {
+                            if !issues.isEmpty {
                                 issuesPanel(host: host, issues: issues)
                             }
 
@@ -293,9 +294,23 @@ struct TailOpsHostDetailsView: View {
 
     private func issuesPanel(host: TailnetHost, issues: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Issues", systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-                .foregroundStyle(.orange)
+            HStack {
+                Label("Issues", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .foregroundStyle(.orange)
+                Spacer()
+                if fixStarter.isAvailable {
+                    fixButton(host)
+                }
+            }
+
+            if let failure = fixStarter.failure(for: host) {
+                Text("Fix did not start. \(failure)")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(issues, id: \.self) { issue in
@@ -312,42 +327,60 @@ struct TailOpsHostDetailsView: View {
                 }
             }
 
-            if let failedUnits = host.health?.failedUnits, !failedUnits.isEmpty {
-                Divider()
-                    .padding(.vertical, 2)
-
-                Text("Failed systemd units")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(failedUnits, id: \.self) { unit in
-                        HStack(spacing: 8) {
-                            Text(unit)
-                                .font(.callout.monospaced())
-                                .textSelection(.enabled)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 0)
-                            Button {
-                                model.copyUnit(unit)
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Copy unit name")
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
-                    }
-                }
-            }
+            failedUnitList("Failed systemd units", host.health?.failedUnits ?? [])
+            failedUnitList("Failed user services", host.health?.failedUserUnits ?? [])
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .tailOpsGlassPanel(tint: .orange)
+    }
+
+    private func fixButton(_ host: TailnetHost) -> some View {
+        let isStarting = fixStarter.starting.contains(host.id)
+        return Button {
+            Task { await fixStarter.start(host) }
+        } label: {
+            Label(isStarting ? "Starting…" : "Fix", systemImage: "wrench.and.screwdriver")
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(isStarting)
+        .help("Starts a T3 Code thread about this host. The agent looks first and asks before it changes anything.")
+    }
+
+    @ViewBuilder
+    private func failedUnitList(_ title: String, _ units: [String]) -> some View {
+        if !units.isEmpty {
+            Divider()
+                .padding(.vertical, 2)
+
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(units, id: \.self) { unit in
+                    HStack(spacing: 8) {
+                        Text(unit)
+                            .font(.callout.monospaced())
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Button {
+                            model.copyUnit(unit)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Copy unit name")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                }
+            }
+        }
     }
 
     private func healthPanel(_ health: TailnetNodeHealth) -> some View {

@@ -160,6 +160,7 @@ struct TailOpsWidgetView: View {
 
             Spacer(minLength: 0)
         }
+        .environment(\.offersFix, entry.snapshot.offersFix == true)
         .widgetChromeSurface()
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
@@ -825,11 +826,17 @@ private struct WidgetHostActionRow: View {
     }
 }
 
+private extension EnvironmentValues {
+    /// Whether the app is set up to start an agent on a host's problem.
+    @Entry var offersFix = false
+}
+
 private struct WidgetAttentionDetailBar: View {
     let host: TailnetHost
     let text: String
     let referenceDate: Date
     let showsCopyTitle: Bool
+    @Environment(\.offersFix) private var offersFix
 
     var body: some View {
         HStack(spacing: 4) {
@@ -851,24 +858,37 @@ private struct WidgetAttentionDetailBar: View {
             .accessibilityLabel("Inspect \(host.name): \(text)")
 
             Button(intent: CopyTailnetValueIntent(value: host.diagnosticDetailsText(at: referenceDate))) {
-                WidgetCopyDetailsChip(showsTitle: showsCopyTitle)
+                // Beside Fix the title would leave too little room for the problem itself.
+                WidgetIssueChip(symbol: "doc.on.doc", title: showsCopyTitle && !offersFix ? "Copy details" : nil)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Copy details for \(host.name)")
+
+            if offersFix {
+                Button(intent: FixHostIntent(hostID: host.id)) {
+                    WidgetIssueChip(title: "Fix")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Fix \(host.name) with an agent")
+            }
         }
         .frame(minHeight: 17)
     }
 }
 
-private struct WidgetCopyDetailsChip: View {
-    let showsTitle: Bool
+/// A small button beside a host's problem.
+private struct WidgetIssueChip: View {
+    var symbol: String?
+    var title: String?
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "doc.on.doc")
-                .font(.system(size: 9, weight: .semibold))
-            if showsTitle {
-                Text("Copy details")
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            if let title {
+                Text(title)
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -876,7 +896,7 @@ private struct WidgetCopyDetailsChip: View {
         }
         .foregroundStyle(Color.orange)
         .frame(height: 17)
-        .padding(.horizontal, showsTitle ? 6 : 5)
+        .padding(.horizontal, title == nil ? 5 : 6)
         .background(Color.orange.opacity(0.16), in: Capsule())
         .widgetAccentable()
     }
