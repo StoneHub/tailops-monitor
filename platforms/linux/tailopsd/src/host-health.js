@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readdir, readFile, statfs } from "node:fs/promises";
+import { readdir, readFile, stat, statfs } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
 
@@ -9,6 +9,12 @@ const execFileAsync = promisify(execFile);
 export const DISK_WARNING_USED_RATIO = 0.9;
 export const MEMORY_WARNING_AVAILABLE_RATIO = 0.1;
 export const TEMPERATURE_WARNING_CELSIUS = 80;
+
+// A service set to restart itself never reaches "failed" while it crashes over and over:
+// between attempts systemd calls it "auto-restart".
+const LIST_FAILING_UNITS = ["list-units", "--state=failed,auto-restart", "--no-legend", "--plain", "--no-pager"];
+// Below this are system accounts, such as the login screen's.
+const FIRST_PERSONAL_UID = 1000;
 
 export function parseMeminfo(text) {
   const kilobytes = (key) => {
@@ -55,10 +61,52 @@ async function readMaximumTemperature({ listDirectory = readdir, read = readFile
 async function readFailedUnits({ run = execFileAsync } = {}) {
   const { stdout } = await run(
     "systemctl",
-    ["list-units", "--state=failed", "--no-legend", "--plain", "--no-pager"],
+    LIST_FAILING_UNITS,
     { encoding: "utf8", timeout: 5_000, maxBuffer: 256 * 1024, windowsHide: true },
   );
   return parseFailedUnits(stdout);
+}
+
+/**
+ * The failing user services of every account that has a service manager running. A manager
+ * answers only its own account, so this needs root, and asks as each account in turn.
+ */
+export async function collectUserUnits({
+  listDirectory = readdir,
+  inspect = stat,
+  run = execFileAsync,
+} = {}) {
+  const failing = new Set();
+  for (const name of await listDirectory("/run/user")) {
+    const runtimeDirectory = `/run/user/${name}`;
+    const { uid, gid } = await inspect(runtimeDirectory);
+    if (uid < FIRST_PERSONAL_UID) continue;
+    const { stdout } = await run("systemctl", ["--user", ...LIST_FAILING_UNITS], {
+      encoding: "utf8",
+      // The unit runs at idle priority, so a busy host can take a while to answer.
+      timeout: 20_000,
+      maxBuffer: 256 * 1024,
+      windowsHide: true,
+      uid,
+      gid,
+      env: { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: runtimeDirectory },
+    });
+    parseFailedUnits(stdout).forEach((unit) => failing.add(unit));
+  }
+  return { schemaVersion: 1, kind: "tailops.user-units", failedUserUnits: [...failing].sort() };
+}
+
+async function readUserUnits(path, { read = readFile } = {}) {
+  const { failedUserUnits } = JSON.parse(await read(path, "utf8"));
+  if (!Array.isArray(failedUserUnits)) throw new TypeError("not a user-units document");
+  return failedUserUnits;
+}
+
+function describeFailing(units) {
+  const names = units.map((unit) => unit.replace(/\.service$/, ""));
+  if (names.length === 1) return `${names[0]} failed`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} failed`;
+  return `${names[0]} and ${names.length - 1} more failed`;
 }
 
 export function healthWarnings(host) {
@@ -71,8 +119,13 @@ export function healthWarnings(host) {
   if (host.memory && host.memory.availableBytes / host.memory.totalBytes <= MEMORY_WARNING_AVAILABLE_RATIO) {
     warnings.push(`memory is ${Math.round((host.memory.availableBytes / host.memory.totalBytes) * 100)}% available`);
   }
-  if (host.failedUnits?.length) {
-    warnings.push(`${host.failedUnits.length} failed systemd unit${host.failedUnits.length === 1 ? "" : "s"}`);
+  const failing = [...(host.failedUnits ?? []), ...(host.failedUserUnits ?? [])];
+  if (failing.length) {
+    warnings.push(describeFailing(failing));
+  }
+  // Only happens when a check was asked for and could not run, so "Healthy" would be a guess.
+  if (host.probeErrors?.includes("systemd-user-units")) {
+    warnings.push("user services were not checked");
   }
   if (host.temperatureCelsius !== null && host.temperatureCelsius >= TEMPERATURE_WARNING_CELSIUS) {
     warnings.push(`hottest sensor at ${Math.round(host.temperatureCelsius)} °C`);
@@ -91,6 +144,7 @@ export async function collectHostHealth({
   run = execFileAsync,
   system = os,
   mounts = ["/"],
+  userUnitsPath = null,
 } = {}) {
   const probeErrors = [];
   const probe = async (name, action) => {
@@ -102,11 +156,12 @@ export async function collectHostHealth({
     }
   };
 
-  const [osName, memory, disks, failedUnits, temperatureCelsius] = await Promise.all([
+  const [osName, memory, disks, failedUnits, failedUserUnits, temperatureCelsius] = await Promise.all([
     probe("os-release", async () => parseOSRelease(await read("/etc/os-release", "utf8"))),
     probe("meminfo", async () => parseMeminfo(await read("/proc/meminfo", "utf8"))),
     probe("disk", async () => Promise.all(mounts.map((mount) => readDisk(mount, { statFilesystem })))),
     probe("systemd-failed-units", async () => readFailedUnits({ run })),
+    probe("systemd-user-units", async () => (userUnitsPath ? readUserUnits(userUnitsPath, { read }) : null)),
     probe("thermal", async () => readMaximumTemperature({ listDirectory, read })),
   ]);
 
@@ -121,6 +176,8 @@ export async function collectHostHealth({
     memory,
     disks: disks ?? [],
     failedUnits,
+    // null means nobody asked; see `--user-units`.
+    failedUserUnits,
     temperatureCelsius: temperatureCelsius === null ? null : Math.round(temperatureCelsius * 10) / 10,
     probeErrors: probeErrors.sort(),
   };

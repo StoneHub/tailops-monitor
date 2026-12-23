@@ -64,6 +64,8 @@ sudo systemctl start tailopsd.service
 sudo systemctl enable --now tailopsd.timer
 ```
 
+The collector itself runs as the restricted `tailopsd` account. One step before it, `user-units`, runs as root because an account's service manager answers only that account. It is a fixed command from the root-owned release directory: it lists the failing services of each account with a service manager running and writes their names to `/run/tailopsd/user-units.json`, which systemd removes when the run ends.
+
 The oneshot unit has no retry policy. The timer runs every 15 minutes with a small randomized delay. The unit runs at idle CPU and I/O priority, so it only uses spare capacity. It caps CPU at half a core, memory at 128 MiB, and tasks at 32 so a failure cannot consume the host's wider capacity. A tighter CPU quota is a trap: on FCFDEV a 5 percent quota stretched one snapshot of an 840 KB tailnet status to 16–20 seconds and tripped the 10-second `tailscale status` timeout.
 
 ## Runtime proof
@@ -72,7 +74,7 @@ The oneshot unit has no retry policy. The timer runs every 15 minutes with a sma
 sudo systemctl status tailopsd.service --no-pager
 systemctl list-timers tailopsd.timer --no-pager
 sudo stat -c '%a %U %G %n' /var/lib/tailopsd/fleet-observation.json
-sudo jq '{kind, schemaVersion, policy, observedAt, summary, host: {os: .host.os, failedUnits: .host.failedUnits, warnings: .host.warnings}}' /var/lib/tailopsd/fleet-observation.json
+sudo jq '{kind, schemaVersion, policy, observedAt, summary, host: {os: .host.os, failedUnits: .host.failedUnits, failedUserUnits: .host.failedUserUnits, warnings: .host.warnings}}' /var/lib/tailopsd/fleet-observation.json
 ```
 
 Expected snapshot mode is `600`, owned by `tailopsd`. The health-only `/var/lib/tailopsd/host-health.json` is mode `644` in a `0751` directory, so local accounts can read that file by name but cannot list the directory or read the full observation. Check it as your own login with `cat /var/lib/tailopsd/host-health.json`. Do not print the full node list into public logs or pull requests.

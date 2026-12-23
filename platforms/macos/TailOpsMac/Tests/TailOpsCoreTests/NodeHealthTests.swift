@@ -34,6 +34,25 @@ final class NodeHealthTests: XCTestCase {
         XCTAssertEqual(health.summaryText, "Healthy · 37 °C · disk 45%")
     }
 
+    func testReadsFailingUserServicesAndToleratesCollectorsThatDoNotCheckThem() throws {
+        XCTAssertNil(try TailnetNodeHealthParser().parse(document).failedUserUnits)
+
+        let current = String(decoding: document, as: UTF8.self)
+            .replacingOccurrences(of: #""failedUnits": [],"#, with: #""failedUnits": [], "failedUserUnits": ["t3code.service"],"#)
+            .replacingOccurrences(of: #""warnings": []"#, with: #""warnings": ["t3code failed"]"#)
+        let health = try TailnetNodeHealthParser().parse(Data(current.utf8))
+        XCTAssertEqual(health.failedUserUnits, ["t3code.service"])
+        XCTAssertEqual(health.summaryText, "t3code failed")
+        XCTAssertEqual(health.checkingStaleness(at: health.observedAt).failedUserUnits, ["t3code.service"])
+
+        // A snapshot saved by an earlier TailOps has no such key and must still load.
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(health)) as? [String: Any])
+        saved["failedUserUnits"] = nil
+        let restored = try JSONDecoder().decode(TailnetNodeHealth.self, from: JSONSerialization.data(withJSONObject: saved))
+        XCTAssertNil(restored.failedUserUnits)
+        XCTAssertEqual(restored.warnings, health.warnings)
+    }
+
     func testRejectsOtherDocuments() {
         let observation = Data(#"{"schemaVersion":1,"kind":"tailops.fleet-observation","observedAt":"2026-09-26T22:21:08Z"}"#.utf8)
         XCTAssertThrowsError(try TailnetNodeHealthParser().parse(observation)) { error in

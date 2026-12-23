@@ -75,11 +75,14 @@ public extension TailnetHost {
             }
         }
 
-        if let health, !health.failedUnits.isEmpty {
-            lines.append("")
-            lines.append("Failed systemd units:")
-            for unit in health.failedUnits {
-                lines.append("- \(unit)")
+        if let health {
+            for (title, units) in [
+                ("Failed systemd units:", health.failedUnits),
+                ("Failed user services:", health.failedUserUnits ?? []),
+            ] where !units.isEmpty {
+                lines.append("")
+                lines.append(title)
+                lines.append(contentsOf: units.map { "- \($0)" })
             }
         }
 
@@ -154,16 +157,14 @@ public extension TailnetHost {
         var commands: [String] = []
 
         if let health {
-            if !health.failedUnits.isEmpty {
-                if health.failedUnits.count == 1, let unit = health.failedUnits.first {
-                    let quotedUnit = Self.shellDoubleQuotedSafeUnit(unit)
-                    commands.append("ssh \(quotedTarget) 'systemctl status \(quotedUnit) --no-pager; journalctl -u \(quotedUnit) -n 50 --no-pager'")
-                } else {
-                    let units = health.failedUnits.map(Self.shellDoubleQuotedSafeUnit).joined(separator: " ")
-                    commands.append("ssh \(quotedTarget) 'systemctl --failed --no-pager; systemctl status \(units) --no-pager'")
+            // An account's services answer only to `--user`, on both commands.
+            for (scope, units) in [("", health.failedUnits), (" --user", health.failedUserUnits ?? [])] {
+                let quotedUnits = units.map(Self.shellDoubleQuotedSafeUnit)
+                if quotedUnits.count == 1 {
+                    commands.append("ssh \(quotedTarget) 'systemctl\(scope) status \(quotedUnits[0]) --no-pager; journalctl\(scope) -u \(quotedUnits[0]) -n 50 --no-pager'")
+                } else if !quotedUnits.isEmpty {
+                    commands.append("ssh \(quotedTarget) 'systemctl\(scope) --failed --no-pager; systemctl\(scope) status \(quotedUnits.joined(separator: " ")) --no-pager'")
                 }
-            } else if health.warnings.contains(where: { $0.localizedCaseInsensitiveContains("failed systemd unit") }) {
-                commands.append("ssh \(quotedTarget) 'systemctl --failed --no-pager'")
             }
 
             if health.isStale {

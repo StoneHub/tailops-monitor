@@ -9,6 +9,9 @@ public struct TailnetNodeHealth: Codable, Equatable, Sendable {
     public let memoryAvailableRatio: Double?
     public let rootDiskUsedRatio: Double?
     public let failedUnits: [String]
+    /// Failing services that run under a person's account, such as `t3code.service`.
+    /// Nil when the collector did not check, as before tailopsd 0.4.0.
+    public let failedUserUnits: [String]?
     public let temperatureCelsius: Double?
     public let warnings: [String]
     /// Set when the reading is older than `staleInterval`, e.g. because the node's
@@ -25,6 +28,7 @@ public struct TailnetNodeHealth: Codable, Equatable, Sendable {
         memoryAvailableRatio: Double? = nil,
         rootDiskUsedRatio: Double? = nil,
         failedUnits: [String] = [],
+        failedUserUnits: [String]? = nil,
         temperatureCelsius: Double? = nil,
         warnings: [String] = [],
         isStale: Bool = false
@@ -35,6 +39,7 @@ public struct TailnetNodeHealth: Codable, Equatable, Sendable {
         self.memoryAvailableRatio = memoryAvailableRatio
         self.rootDiskUsedRatio = rootDiskUsedRatio
         self.failedUnits = failedUnits
+        self.failedUserUnits = failedUserUnits
         self.temperatureCelsius = temperatureCelsius
         self.warnings = warnings
         self.isStale = isStale
@@ -48,6 +53,7 @@ public struct TailnetNodeHealth: Codable, Equatable, Sendable {
             memoryAvailableRatio: memoryAvailableRatio,
             rootDiskUsedRatio: rootDiskUsedRatio,
             failedUnits: failedUnits,
+            failedUserUnits: failedUserUnits,
             temperatureCelsius: temperatureCelsius,
             warnings: warnings,
             isStale: date.timeIntervalSince(observedAt) > Self.staleInterval
@@ -124,6 +130,7 @@ public struct TailnetNodeHealthParser: Sendable {
             memoryAvailableRatio: memoryRatio,
             rootDiskUsedRatio: diskRatio,
             failedUnits: host.failedUnits ?? [],
+            failedUserUnits: host.failedUserUnits,
             temperatureCelsius: host.temperatureCelsius,
             warnings: host.warnings ?? []
         )
@@ -161,6 +168,7 @@ public struct TailnetNodeHealthParser: Sendable {
             let memory: Memory?
             let disks: [Disk]?
             let failedUnits: [String]?
+            let failedUserUnits: [String]?
             let temperatureCelsius: Double?
             let warnings: [String]?
         }

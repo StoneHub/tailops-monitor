@@ -28,7 +28,13 @@ Write a snapshot atomically with mode `600`:
 node bin/tailopsd.js snapshot --output /absolute/path/fleet-observation.json
 ```
 
-Each snapshot also records the collector node's own read-only health under `host`: OS, kernel, uptime, load, memory, root disk, failed systemd units, and the hottest thermal sensor. `host.warnings` lists what needs attention: a root disk at least 90% full, memory at or below 10% available, any failed unit, or a sensor at 80 °C or hotter. A probe that cannot run is listed in `host.probeErrors` without failing the snapshot. Pass `--no-host` for the tailnet view alone.
+Each snapshot also records the collector node's own read-only health under `host`: OS, kernel, uptime, load, memory, root disk, failing systemd units, and the hottest thermal sensor. `host.warnings` lists what needs attention: a root disk at least 90% full, memory at or below 10% available, any failing unit by name, or a sensor at 80 °C or hotter. A unit counts as failing when it has failed or keeps crashing and restarting. A probe that cannot run is listed in `host.probeErrors` without failing the snapshot. Pass `--no-host` for the tailnet view alone.
+
+Many services run under a person's account rather than the system's, and an account's service manager answers only that account. `user-units` runs as root, asks each manager in turn, and lists what is failing. `snapshot --user-units PATH` adds that list to the report as `host.failedUserUnits`; without it the field is `null`, meaning nobody asked. The systemd unit does both steps.
+
+```bash
+sudo node bin/tailopsd.js user-units
+```
 
 `--health-output PATH` also writes a health-only document (`tailops.host-health`) with the collector, node counts, and host health but no peer list or addresses, at mode 644. The systemd unit writes it to `/var/lib/tailopsd/host-health.json`; TailOps on a Mac reads that file over the controller's existing SSH login to show the node's health in its widget.
 
