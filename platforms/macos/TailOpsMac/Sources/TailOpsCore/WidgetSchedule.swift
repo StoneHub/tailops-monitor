@@ -12,9 +12,7 @@ public enum TailOpsWidgetSchedule {
     public static func entryDates(
         now: Date,
         snapshotGeneratedAt: Date?,
-        refreshHealth: TailOpsRefreshHealth,
-        pendingTransferExpiries: [Date],
-        agentActivityHidesAt: [Date] = []
+        refreshHealth: TailOpsRefreshHealth
     ) -> [Date] {
         var dates = [now]
         if let snapshotGeneratedAt {
@@ -24,9 +22,6 @@ public enum TailOpsWidgetSchedule {
            let lastAttemptAt = refreshHealth.lastAttemptAt {
             dates.append(lastAttemptAt.addingTimeInterval(refreshTimeout))
         }
-        dates.append(contentsOf: pendingTransferExpiries)
-        // An agent count drops off its tile once it is too old to be worth showing.
-        dates.append(contentsOf: agentActivityHidesAt)
 
         return Array(Set(dates.filter { $0 >= now })).sorted()
     }

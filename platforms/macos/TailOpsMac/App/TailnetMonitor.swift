@@ -18,8 +18,6 @@ final class TailnetMonitor: NSObject, ObservableObject {
     private let pingProvider: TailscalePingProviding?
     private let healthProvider: FleetHealthProviding?
     private let healthSources: @MainActor () -> [String]
-    private let agentProvider: FleetAgentActivityProviding?
-    private let agentHosts: @MainActor () -> [String]
     private let parser = TailnetSnapshotParser()
     private let tailnetStore: any TailnetStateStoring
     private let requestStore: any TailOpsAppGroupRequestStoring
@@ -44,8 +42,6 @@ final class TailnetMonitor: NSObject, ObservableObject {
         pingProvider: TailscalePingProviding? = nil,
         healthProvider: FleetHealthProviding? = nil,
         healthSources: @escaping @MainActor () -> [String] = { [] },
-        agentProvider: FleetAgentActivityProviding? = nil,
-        agentHosts: @escaping @MainActor () -> [String] = { [] },
         tailnetStore: any TailnetStateStoring,
         requestStore: any TailOpsAppGroupRequestStoring,
         initialSnapshot: TailnetSnapshot? = nil
@@ -54,8 +50,6 @@ final class TailnetMonitor: NSObject, ObservableObject {
         self.pingProvider = pingProvider
         self.healthProvider = healthProvider
         self.healthSources = healthSources
-        self.agentProvider = agentProvider
-        self.agentHosts = agentHosts
         self.tailnetStore = tailnetStore
         self.requestStore = requestStore
         super.init()
@@ -92,11 +86,7 @@ final class TailnetMonitor: NSObject, ObservableObject {
 
     /// Publishes fresh Tailscale status first, then runs the hourly ping burst and
     /// publishes again, so the widget never waits on pings to show who is online.
-    ///
-    /// Agent counts from other hosts are fetched from the summary they share on the tailnet
-    /// only when `includeRemoteAgents` is set, which a refresh you ask for (the widget's
-    /// button) does; this Mac's own observer reading is one local file read on every refresh.
-    func refresh(includeRemoteAgents: Bool = false) async {
+    func refresh() async {
         guard !isRefreshing else {
             refreshRequestedWhileRefreshing = true
             return
@@ -117,13 +107,10 @@ final class TailnetMonitor: NSObject, ObservableObject {
             let previousPings = pingSummariesByHostID(in: snapshot)
             let sources = healthProvider == nil ? [] : healthSources()
             let previousHealth = sources.isEmpty ? [] : snapshot.hosts.compactMap(\.health)
-            // Readings too old to show are dropped rather than carried forward.
-            let previousAgents = snapshot.hosts.compactMap(\.agents).filter { $0.isShown(at: attemptAt) }
             try publish(Self.snapshot(
                 parsed,
                 applying: previousPings,
                 health: previousHealth,
-                agents: previousAgents,
                 at: Date()
             ))
             lastError = nil
@@ -133,10 +120,8 @@ final class TailnetMonitor: NSObject, ObservableObject {
             ))
             reloadWidget()
 
-            // Second phase: node health over SSH, agent activity and the hourly ping burst run together.
+            // Second phase: node health over SSH and the hourly ping burst run together.
             async let freshHealth = nodeHealth(from: sources)
-            let agentTargets = includeRemoteAgents ? Self.agentTargets(for: agentHosts(), in: parsed) : []
-            async let freshAgents = agentActivity(remoteTargets: agentTargets)
             var mergedPings = previousPings
             var pingsChanged = false
             if let pingProvider, shouldRefreshPingDiagnostics(now: Date()) {
@@ -151,16 +136,12 @@ final class TailnetMonitor: NSObject, ObservableObject {
                 pingsChanged = true
             }
             let fetchedHealth = await freshHealth
-            let fetchedAgents = await freshAgents
-            if pingsChanged || !sources.isEmpty || !fetchedAgents.isEmpty {
+            if pingsChanged || !sources.isEmpty {
                 // A node that could not be reached keeps its last reading, marked stale once old.
                 let fetchedCollectors = Set(fetchedHealth.map { $0.collector.lowercased() })
                 let health = fetchedHealth + previousHealth.filter { !fetchedCollectors.contains($0.collector.lowercased()) }
-                // Agent readings that were not retaken stay until they age off the tile.
-                let fetchedAgentSources = Set(fetchedAgents.map(\.sourceKey))
-                let agents = fetchedAgents + previousAgents.filter { !fetchedAgentSources.contains($0.sourceKey) }
                 do {
-                    try publish(Self.snapshot(parsed, applying: mergedPings, health: health, agents: agents, at: Date()))
+                    try publish(Self.snapshot(parsed, applying: mergedPings, health: health, at: Date()))
                     reloadWidget()
                 } catch {
                     NSLog("TailOps could not save diagnostics: %@", error.localizedDescription)
@@ -199,7 +180,7 @@ final class TailnetMonitor: NSObject, ObservableObject {
         }
 
         try? requestStore.clearRefreshRequest()
-        await refresh(includeRemoteAgents: true)
+        await refresh()
         return true
     }
 
@@ -347,43 +328,10 @@ final class TailnetMonitor: NSObject, ObservableObject {
         }
     }
 
-    /// The summary address of each configured host that is online now; offline hosts and
-    /// hosts without a MagicDNS name are not asked.
-    private static func agentTargets(for names: [String], in snapshot: TailnetSnapshot) -> [(String, URL)] {
-        names.compactMap { name in
-            let wanted = name.lowercased()
-            guard let host = snapshot.hosts.first(where: { host in
-                host.role == .peer && host.status != .offline && (host.name.lowercased() == wanted
-                    || host.magicDNSName?.lowercased().hasPrefix(wanted + ".") == true)
-            }), let url = TailnetAgentActivity.summaryURL(for: host) else { return nil }
-            return (name, url)
-        }
-    }
-
-    /// Reads this Mac's observer and, when asked, each remote host's shared summary;
-    /// unreachable hosts and hosts that share nothing are skipped.
-    private func agentActivity(remoteTargets: [(String, URL)]) async -> [TailnetAgentActivity] {
-        guard let agentProvider else { return [] }
-        return await withTaskGroup(of: TailnetAgentActivity?.self) { group in
-            group.addTask { try? await agentProvider.localActivity() }
-            for (source, url) in remoteTargets {
-                group.addTask { try? await agentProvider.activity(from: source, at: url) }
-            }
-            var readings: [TailnetAgentActivity] = []
-            for await reading in group {
-                if let reading {
-                    readings.append(reading)
-                }
-            }
-            return readings
-        }
-    }
-
     private static func snapshot(
         _ snapshot: TailnetSnapshot,
         applying pingByHostID: [String: TailnetPingSummary],
         health: [TailnetNodeHealth] = [],
-        agents: [TailnetAgentActivity] = [],
         at date: Date
     ) -> TailnetSnapshot {
         let hosts = snapshot.hosts.map { host in
@@ -393,11 +341,6 @@ final class TailnetMonitor: NSObject, ObservableObject {
             }
             if let reading = health.first(where: { $0.matches(host) }) {
                 host = host.withHealth(reading.checkingStaleness(at: date))
-            }
-            // This Mac's own reading wins over a remote one that happens to name it.
-            if let reading = agents.first(where: { $0.source == nil && $0.matches(host) })
-                ?? agents.first(where: { $0.matches(host) }) {
-                host = host.withAgents(reading)
             }
             return host
         }

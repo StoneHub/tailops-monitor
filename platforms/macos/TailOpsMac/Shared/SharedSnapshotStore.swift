@@ -14,33 +14,10 @@ public protocol TailOpsSettingsStoring {
     func saveActionConfiguration(_ configuration: TailnetActionConfiguration) throws
 }
 
-public protocol TailOpsWormholeSecretStoring: Sendable {
-    func secret(for contactID: String) throws -> String?
-    func save(secret: String, for contactID: String) throws
-}
-
-public protocol TailOpsWormholeStateStoring {
-    func loadWormholeConfiguration() throws -> TailOpsWormholeConfiguration?
-    func loadWormholeConfigurationMigratingSecrets(
-        to secretStore: any TailOpsWormholeSecretStoring
-    ) throws -> TailOpsWormholeConfiguration?
-    func saveWormholeConfiguration(_ configuration: TailOpsWormholeConfiguration) throws
-    func loadWormholePendingTransfers() throws -> [TailOpsWormholePendingTransfer]
-    func saveWormholePendingTransfers(_ transfers: [TailOpsWormholePendingTransfer]) throws
-    func loadWormholeSignalReplayRecords(at date: Date) throws -> [TailOpsWormholeSignalReplayRecord]
-    func saveWormholeSignalReplayRecords(
-        _ records: [TailOpsWormholeSignalReplayRecord],
-        at date: Date
-    ) throws
-}
-
 public protocol TailOpsAppGroupRequestStoring {
     func loadRefreshRequest() throws -> TailOpsRefreshRequest?
     func saveRefreshRequest(_ request: TailOpsRefreshRequest) throws
     func clearRefreshRequest() throws
-    func loadWormholeOpenRequest() throws -> TailOpsWormholeOpenRequest?
-    func saveWormholeOpenRequest(_ request: TailOpsWormholeOpenRequest) throws
-    func clearWormholeOpenRequest() throws
 }
 
 public protocol TailOpsCompanionSecretStoring: Sendable {
@@ -58,78 +35,18 @@ public protocol TailOpsCompanionStateStoring: Sendable {
     func saveCompanionReplayRecords(_ records: [TailOpsCompanionReplayRecord], at date: Date) throws
 }
 
-public enum TailOpsWormholeSecretStoreError: LocalizedError, Equatable {
+public enum TailOpsCompanionSecretStoreError: LocalizedError, Equatable {
     case invalidSecret
     case keychainFailure(OSStatus)
 
     public var errorDescription: String? {
         switch self {
         case .invalidSecret:
-            return "The Wormhole setup secret is empty."
+            return "The phone pairing secret is empty."
         case .keychainFailure(let status):
             let detail = SecCopyErrorMessageString(status, nil) as String? ?? "status \(status)"
-            return "The Wormhole setup secret could not be accessed in Keychain (\(detail))."
+            return "The phone pairing secret could not be accessed in Keychain (\(detail))."
         }
-    }
-}
-
-public struct TailOpsWormholeSecretStore: TailOpsWormholeSecretStoring {
-    public static let service = "dev.tailops.monitor.wormhole"
-
-    public init() {}
-
-    public func secret(for contactID: String) throws -> String? {
-        var query = baseQuery(contactID: contactID)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(status)
-        }
-        guard let data = result as? Data,
-              let secret = String(data: data, encoding: .utf8),
-              !secret.isEmpty
-        else {
-            throw TailOpsWormholeSecretStoreError.invalidSecret
-        }
-        return secret
-    }
-
-    public func save(secret: String, for contactID: String) throws {
-        let cleanSecret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanSecret.isEmpty else {
-            throw TailOpsWormholeSecretStoreError.invalidSecret
-        }
-
-        let data = Data(cleanSecret.utf8)
-        let query = baseQuery(contactID: contactID)
-        let updateStatus = SecItemUpdate(
-            query as CFDictionary,
-            [kSecValueData as String: data] as CFDictionary
-        )
-        if updateStatus == errSecSuccess { return }
-        guard updateStatus == errSecItemNotFound else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(updateStatus)
-        }
-
-        var insertion = query
-        insertion[kSecValueData as String] = data
-        insertion[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let addStatus = SecItemAdd(insertion as CFDictionary, nil)
-        guard addStatus == errSecSuccess else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(addStatus)
-        }
-    }
-
-    private func baseQuery(contactID: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: contactID
-        ]
     }
 }
 
@@ -147,13 +64,13 @@ public struct TailOpsCompanionSecretStore: TailOpsCompanionSecretStoring {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(status)
+            throw TailOpsCompanionSecretStoreError.keychainFailure(status)
         }
         guard let data = result as? Data,
               let secret = String(data: data, encoding: .utf8),
               !secret.isEmpty
         else {
-            throw TailOpsWormholeSecretStoreError.invalidSecret
+            throw TailOpsCompanionSecretStoreError.invalidSecret
         }
         return secret
     }
@@ -161,7 +78,7 @@ public struct TailOpsCompanionSecretStore: TailOpsCompanionSecretStoring {
     public func save(secret: String, for pairingID: String) throws {
         let cleanSecret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanSecret.isEmpty else {
-            throw TailOpsWormholeSecretStoreError.invalidSecret
+            throw TailOpsCompanionSecretStoreError.invalidSecret
         }
 
         let data = Data(cleanSecret.utf8)
@@ -172,7 +89,7 @@ public struct TailOpsCompanionSecretStore: TailOpsCompanionSecretStoring {
         )
         if updateStatus == errSecSuccess { return }
         guard updateStatus == errSecItemNotFound else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(updateStatus)
+            throw TailOpsCompanionSecretStoreError.keychainFailure(updateStatus)
         }
 
         var insertion = query
@@ -180,14 +97,14 @@ public struct TailOpsCompanionSecretStore: TailOpsCompanionSecretStoring {
         insertion[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let addStatus = SecItemAdd(insertion as CFDictionary, nil)
         guard addStatus == errSecSuccess else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(addStatus)
+            throw TailOpsCompanionSecretStoreError.keychainFailure(addStatus)
         }
     }
 
     public func deleteSecret(for pairingID: String) throws {
         let status = SecItemDelete(baseQuery(pairingID: pairingID) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw TailOpsWormholeSecretStoreError.keychainFailure(status)
+            throw TailOpsCompanionSecretStoreError.keychainFailure(status)
         }
     }
 
@@ -203,7 +120,6 @@ public struct TailOpsCompanionSecretStore: TailOpsCompanionSecretStoring {
 public struct SharedSnapshotStore:
     TailnetStateStoring,
     TailOpsSettingsStoring,
-    TailOpsWormholeStateStoring,
     TailOpsAppGroupRequestStoring,
     TailOpsCompanionStateStoring,
     @unchecked Sendable
@@ -233,147 +149,6 @@ public struct SharedSnapshotStore:
     public func saveActionConfiguration(_ configuration: TailnetActionConfiguration) throws {
         let data = try JSONEncoder.tailops.encode(configuration)
         try write(data, path: "tailops-actions.json")
-    }
-
-    public func loadWormholeConfiguration() throws -> TailOpsWormholeConfiguration? {
-        try loadFirstExisting(path: "tailops-wormhole.json", as: TailOpsWormholeConfiguration.self)
-    }
-
-    /// Moves secrets from the legacy shared JSON file into Keychain. The shared
-    /// file is rewritten only after every legacy secret has been stored.
-    public func loadWormholeConfigurationMigratingSecrets(
-        to secretStore: any TailOpsWormholeSecretStoring = TailOpsWormholeSecretStore()
-    ) throws -> TailOpsWormholeConfiguration? {
-        var existingConfigurations: [(
-            url: URL,
-            configuration: TailOpsWormholeConfiguration,
-            sanitizedData: Data,
-            containedSecretField: Bool,
-            legacySecrets: [(contactID: String, secret: String)]
-        )] = []
-
-        for baseURL in try baseURLs() {
-            let url = baseURL.appending(path: "tailops-wormhole.json")
-            guard fileManager.fileExists(atPath: url.path) else { continue }
-
-            let data = try Data(contentsOf: url)
-            guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  var contacts = object["contacts"] as? [[String: Any]]
-            else {
-                let configuration = try JSONDecoder.tailops.decode(
-                    TailOpsWormholeConfiguration.self,
-                    from: data
-                )
-                existingConfigurations.append((url, configuration, data, false, []))
-                continue
-            }
-
-            var legacySecrets: [(contactID: String, secret: String)] = []
-            var containedSecretField = false
-            for index in contacts.indices {
-                if contacts[index].keys.contains("sharedSecret") {
-                    containedSecretField = true
-                }
-                if let contactID = contacts[index]["id"] as? String,
-                   let secret = contacts[index]["sharedSecret"] as? String,
-                   !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    legacySecrets.append((contactID, secret))
-                }
-                contacts[index].removeValue(forKey: "sharedSecret")
-            }
-
-            object["contacts"] = contacts
-            let sanitizedData = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-            let configuration = try JSONDecoder.tailops.decode(
-                TailOpsWormholeConfiguration.self,
-                from: sanitizedData
-            )
-
-            existingConfigurations.append((
-                url,
-                configuration,
-                sanitizedData,
-                containedSecretField,
-                legacySecrets
-            ))
-        }
-
-        var migratedContactIDs = Set<String>()
-        for existingConfiguration in existingConfigurations {
-            for legacySecret in existingConfiguration.legacySecrets {
-                guard migratedContactIDs.insert(legacySecret.contactID).inserted else { continue }
-                if try secretStore.secret(for: legacySecret.contactID) == nil {
-                    try secretStore.save(secret: legacySecret.secret, for: legacySecret.contactID)
-                }
-            }
-        }
-        for existingConfiguration in existingConfigurations where existingConfiguration.containedSecretField {
-            try existingConfiguration.sanitizedData.write(
-                to: existingConfiguration.url,
-                options: [.atomic]
-            )
-        }
-
-        return existingConfigurations.first?.configuration
-    }
-
-    public func saveWormholeConfiguration(_ configuration: TailOpsWormholeConfiguration) throws {
-        let data = try JSONEncoder.tailops.encode(configuration)
-        try write(data, path: "tailops-wormhole.json")
-    }
-
-    public func loadWormholeOpenRequest() throws -> TailOpsWormholeOpenRequest? {
-        try loadFirstExisting(path: "tailops-open-wormhole.json", as: TailOpsWormholeOpenRequest.self)
-    }
-
-    public func saveWormholeOpenRequest(_ request: TailOpsWormholeOpenRequest) throws {
-        let data = try JSONEncoder.tailops.encode(request)
-        try write(data, path: "tailops-open-wormhole.json")
-    }
-
-    public func clearWormholeOpenRequest() throws {
-        try delete(path: "tailops-open-wormhole.json")
-    }
-
-    public func loadWormholePendingTransfers() throws -> [TailOpsWormholePendingTransfer] {
-        var firstTransfers: [TailOpsWormholePendingTransfer]?
-        for baseURL in try baseURLs() {
-            let url = baseURL.appending(path: "tailops-wormhole-pending.json")
-            guard fileManager.fileExists(atPath: url.path) else { continue }
-            let data = try Data(contentsOf: url)
-            let transfers = try JSONDecoder.tailops.decode([TailOpsWormholePendingTransfer].self, from: data)
-                .filter { !$0.isExpired() }
-            if firstTransfers == nil { firstTransfers = transfers }
-
-            // Older builds persisted the live Wormhole code. Decoding ignores
-            // that legacy key; rewrite immediately so it is removed at rest.
-            if data.range(of: Data("\"code\"".utf8)) != nil {
-                try JSONEncoder.tailops.encode(transfers).write(to: url, options: [.atomic])
-            }
-        }
-        return firstTransfers ?? []
-    }
-
-    public func saveWormholePendingTransfers(_ transfers: [TailOpsWormholePendingTransfer]) throws {
-        let activeTransfers = transfers.filter { !$0.isExpired() }
-        let data = try JSONEncoder.tailops.encode(activeTransfers)
-        try write(data, path: "tailops-wormhole-pending.json")
-    }
-
-    public func loadWormholeSignalReplayRecords(at date: Date = Date()) throws -> [TailOpsWormholeSignalReplayRecord] {
-        let records = try loadFirstExisting(
-            path: "tailops-wormhole-signal-replay.json",
-            as: [TailOpsWormholeSignalReplayRecord].self
-        ) ?? []
-        return Array(records.filter { $0.expiresAt > date }.suffix(256))
-    }
-
-    public func saveWormholeSignalReplayRecords(
-        _ records: [TailOpsWormholeSignalReplayRecord],
-        at date: Date = Date()
-    ) throws {
-        let bounded = Array(records.filter { $0.expiresAt > date }.suffix(256))
-        try write(JSONEncoder.tailops.encode(bounded), path: "tailops-wormhole-signal-replay.json")
     }
 
     public func loadRefreshRequest() throws -> TailOpsRefreshRequest? {

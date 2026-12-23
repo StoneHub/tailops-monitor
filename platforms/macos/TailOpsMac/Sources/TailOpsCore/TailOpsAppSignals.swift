@@ -85,33 +85,3 @@ public enum TailOpsHostDetailsSignal {
         return trimmed.isEmpty ? nil : trimmed
     }
 }
-
-public enum TailOpsWormholeSignal {
-    public static let notificationName = "dev.tailops.monitor.openWormhole"
-    public static let url = URL(string: "tailops://wormhole")!
-}
-
-public struct TailOpsWormholeOpenRequest: Codable, Equatable, Sendable {
-    public enum Mode: String, Codable, Equatable, Sendable {
-        case send
-        case receive
-    }
-
-    public let mode: Mode
-    public let contactID: String?
-    public let pendingTransferID: String?
-    public let requestedAt: Date
-
-    public init(mode: Mode, contactID: String? = nil, pendingTransferID: String? = nil, requestedAt: Date = Date()) {
-        self.mode = mode
-        self.contactID = contactID
-        self.pendingTransferID = pendingTransferID
-        self.requestedAt = requestedAt
-    }
-
-    /// Requests are written by a widget tap and consumed at launch or activation;
-    /// an old file left behind must not reopen the window later.
-    public func isFresh(at date: Date = Date(), maximumAge: TimeInterval = 120) -> Bool {
-        date.timeIntervalSince(requestedAt) <= maximumAge
-    }
-}

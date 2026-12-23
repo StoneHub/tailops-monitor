@@ -52,9 +52,7 @@ final class WidgetLayoutFitTests: XCTestCase {
                     date: now,
                     snapshot: TailnetSnapshot(hosts: hosts, generatedAt: now, health: health),
                     actionConfiguration: TailnetActionConfiguration(),
-                    refreshHealth: refreshHealth,
-                    wormholeConfiguration: TailOpsWormholeConfiguration(),
-                    pendingWormholeTransfers: []
+                    refreshHealth: refreshHealth
                 )
                 for (family, size) in families {
                     let view = TailOpsWidgetView(entry: entry, family: family)
@@ -109,9 +107,7 @@ final class WidgetLayoutFitTests: XCTestCase {
                 health: TailnetHealth(backendState: "Running", warnings: ["DNS warning"])
             ),
             actionConfiguration: TailnetActionConfiguration(),
-            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: now, lastSuccessAt: now),
-            wormholeConfiguration: TailOpsWormholeConfiguration(),
-            pendingWormholeTransfers: []
+            refreshHealth: TailOpsRefreshHealth(lastAttemptAt: now, lastSuccessAt: now)
         )
 
         for (family, size) in families {
