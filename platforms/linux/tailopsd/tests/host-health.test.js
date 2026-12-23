@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   collectHostHealth,
+  collectUserUnits,
   healthWarnings,
   parseFailedUnits,
   parseMeminfo,
@@ -81,9 +82,71 @@ test("full disk, low memory, failed units, and heat become warnings", () => {
   assert.deepEqual(warnings, [
     "disk / is 95% full",
     "memory is 8% available",
-    "1 failed systemd unit",
+    "rooms failed",
     "hottest sensor at 85 °C",
   ]);
+});
+
+test("one warning names what failed, system and user services together", () => {
+  const warning = (failedUnits, failedUserUnits) => healthWarnings({ failedUnits, failedUserUnits, temperatureCelsius: null });
+
+  assert.deepEqual(warning([], []), []);
+  assert.deepEqual(warning(null, null), []);
+  assert.deepEqual(warning([], ["t3code.service"]), ["t3code failed"]);
+  assert.deepEqual(warning(["backup.timer"], ["t3code.service"]), ["backup.timer and t3code failed"]);
+  assert.deepEqual(warning(["backup.timer"], ["chat.service", "t3code.service"]), ["backup.timer and 2 more failed"]);
+});
+
+test("user services are asked for as each account, skipping system accounts", async () => {
+  const owners = { "/run/user/120": 120, "/run/user/1001": 1001, "/run/user/1002": 1002 };
+  const calls = [];
+  const units = await collectUserUnits({
+    listDirectory: async (path) => {
+      assert.equal(path, "/run/user");
+      return ["120", "1001", "1002"];
+    },
+    inspect: async (path) => ({ uid: owners[path], gid: owners[path] }),
+    run: async (command, args, options) => {
+      calls.push({ command, args, uid: options.uid, gid: options.gid, env: options.env });
+      return { stdout: options.uid === 1001 ? "t3code.service loaded activating auto-restart T3 Code\n" : "" };
+    },
+  });
+
+  assert.deepEqual(units, { schemaVersion: 1, kind: "tailops.user-units", failedUserUnits: ["t3code.service"] });
+  assert.deepEqual(calls.map(({ uid, gid }) => [uid, gid]), [[1001, 1001], [1002, 1002]]);
+  assert.equal(calls[0].command, "systemctl");
+  assert.equal(calls[0].args[0], "--user");
+  // A service in a crash loop is never "failed", only "auto-restart".
+  assert.ok(calls[0].args.includes("--state=failed,auto-restart"));
+  assert.deepEqual(calls[0].env, { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/run/user/1001" });
+});
+
+test("user services reach the report only when asked for", async () => {
+  const path = "/run/tailopsd/user-units.json";
+  const withFile = (text) => readers({
+    userUnitsPath: path,
+    read: async (name) => {
+      if (name === path && text !== null) return text;
+      if (!(name in files)) throw new Error(`missing ${name}`);
+      return files[name];
+    },
+  });
+
+  const unasked = await collectHostHealth(readers());
+  assert.equal(unasked.failedUserUnits, null);
+  assert.deepEqual(unasked.probeErrors, []);
+
+  const failing = await collectHostHealth(withFile('{"failedUserUnits":["t3code.service"]}'));
+  assert.deepEqual(failing.failedUserUnits, ["t3code.service"]);
+  assert.deepEqual(failing.warnings, ["t3code failed"]);
+
+  // Asked for but unreadable: say so, instead of looking healthy.
+  for (const text of [null, "{}", "not json"]) {
+    const unchecked = await collectHostHealth(withFile(text));
+    assert.equal(unchecked.failedUserUnits, null);
+    assert.deepEqual(unchecked.probeErrors, ["systemd-user-units"]);
+    assert.deepEqual(unchecked.warnings, ["user services were not checked"]);
+  }
 });
 
 test("a failing probe is reported without failing the others", async () => {
@@ -162,4 +225,47 @@ test("--health-output refuses --no-host", async () => {
   });
   assert.equal(exitCode, 2);
   assert.match(stderr, /needs host health/);
+});
+
+test("user-units writes a readable file, or prints it", async () => {
+  const units = { schemaVersion: 1, kind: "tailops.user-units", failedUserUnits: ["t3code.service"] };
+  const writes = [];
+  let stdout = "";
+  let stderr = "";
+  const options = {
+    collectUnits: async () => units,
+    writeObservation: async (path, document, settings) => { writes.push({ path, document, settings }); },
+    writeStdout: (value) => { stdout += value; },
+    writeStderr: (value) => { stderr += value; },
+  };
+
+  assert.equal(await runCLI(["user-units", "--output", "/run/tailopsd/user-units.json"], options), 0);
+  assert.deepEqual(writes, [{ path: "/run/tailopsd/user-units.json", document: units, settings: { mode: 0o644 } }]);
+  assert.equal(stdout, "");
+
+  assert.equal(await runCLI(["user-units"], options), 0);
+  assert.deepEqual(JSON.parse(stdout), units);
+
+  assert.equal(await runCLI(["user-units", "--output"], options), 2);
+  assert.equal(await runCLI(["user-units", "--pretty"], options), 2);
+  assert.equal(stderr.trim().split("\n").length, 2);
+
+  const refused = { ...options, collectUnits: async () => { throw new Error("EPERM"); } };
+  assert.equal(await runCLI(["user-units"], refused), 3);
+});
+
+test("snapshot passes the user-units file on to the health check", async () => {
+  let received = null;
+  const options = {
+    collectStatus: async () => ({ Self: { ID: "self", HostName: "arm-worker", Online: true }, Peer: {} }),
+    collectHost: async (settings) => { received = settings; return { hostname: "arm-worker", warnings: [] }; },
+    writeStdout: () => {},
+    writeStderr: () => {},
+  };
+
+  assert.equal(await runCLI(["snapshot", "--user-units", "/run/tailopsd/user-units.json"], options), 0);
+  assert.deepEqual(received, { userUnitsPath: "/run/tailopsd/user-units.json" });
+  assert.equal(await runCLI(["snapshot"], options), 0);
+  assert.deepEqual(received, { userUnitsPath: null });
+  assert.equal(await runCLI(["snapshot", "--user-units", "--pretty"], options), 2);
 });

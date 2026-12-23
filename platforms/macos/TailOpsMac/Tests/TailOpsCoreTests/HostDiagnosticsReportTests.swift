@@ -89,6 +89,32 @@ final class HostDiagnosticsReportTests: XCTestCase {
         XCTAssertTrue(details.contains("ssh worker.tailnet.ts.net 'free -h'"))
     }
 
+    func testDiagnosticDetailsInspectsUserServicesAsTheUser() {
+        let observedAt = Date(timeIntervalSince1970: 1_797_868_800)
+        func details(system: [String], user: [String]) -> String {
+            TailnetHost(
+                id: "peer-1", name: "worker", role: .peer, status: .warning, operatingSystem: "linux",
+                primaryAddress: "100.64.0.20", magicDNSName: "worker.tailnet.ts.net", lastSeen: nil, services: [],
+                health: TailnetNodeHealth(
+                    collector: "worker", observedAt: observedAt,
+                    failedUnits: system, failedUserUnits: user, warnings: ["chat failed"]
+                )
+            ).diagnosticDetailsText(at: observedAt)
+        }
+
+        let one = details(system: [], user: ["chat.service"])
+        XCTAssertTrue(one.contains("Failed user services:\n- chat.service"))
+        XCTAssertFalse(one.contains("Failed systemd units:"))
+        XCTAssertTrue(one.hasSuffix(
+            "Inspect:\nssh worker.tailnet.ts.net 'systemctl --user status chat.service --no-pager; journalctl --user -u chat.service -n 50 --no-pager'"
+        ))
+
+        let both = details(system: ["backup.timer"], user: ["chat.service", "sync.service"])
+        XCTAssertTrue(both.contains("Failed systemd units:\n- backup.timer\n\nFailed user services:\n- chat.service\n- sync.service"))
+        XCTAssertTrue(both.contains("ssh worker.tailnet.ts.net 'systemctl status backup.timer --no-pager; journalctl -u backup.timer -n 50 --no-pager'"))
+        XCTAssertTrue(both.contains("ssh worker.tailnet.ts.net 'systemctl --user --failed --no-pager; systemctl --user status chat.service sync.service --no-pager'"))
+    }
+
     func testDiagnosticDetailsHandlesStaleHealthReading() {
         let observedAt = Date(timeIntervalSince1970: 1_797_860_000)
         let now = observedAt.addingTimeInterval(3 * 60 * 60)

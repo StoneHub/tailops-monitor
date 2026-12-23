@@ -10,7 +10,12 @@ Type=oneshot
 User=tailopsd
 Group=tailopsd
 WorkingDirectory=/var/lib/tailopsd
-ExecStart=/opt/tailopsd/current/bin/tailopsd.js snapshot --output /var/lib/tailopsd/fleet-observation.json --health-output /var/lib/tailopsd/host-health.json
+# An account's service manager answers only that account. "+" runs this one command as root,
+# outside the restrictions below, so it can ask each manager what is failing. It writes a
+# list of names for the restricted collector to read. If it cannot, the report says so.
+RuntimeDirectory=tailopsd
+ExecStartPre=-+/opt/tailopsd/current/bin/tailopsd.js user-units --output /run/tailopsd/user-units.json
+ExecStart=/opt/tailopsd/current/bin/tailopsd.js snapshot --user-units /run/tailopsd/user-units.json --output /var/lib/tailopsd/fleet-observation.json --health-output /var/lib/tailopsd/host-health.json
 TimeoutStartSec=60s
 UMask=0077
 

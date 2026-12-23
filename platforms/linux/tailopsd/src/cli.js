@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 
 import { writeObservationFile } from "./atomic-snapshot.js";
 import { buildFleetObservation, buildHostHealthDocument } from "./fleet-observation.js";
-import { collectHostHealth } from "./host-health.js";
+import { collectHostHealth, collectUserUnits } from "./host-health.js";
 import { inspectLinuxRuntime } from "./runtime-doctor.js";
 import { collectTailscaleStatus } from "./tailscale-command.js";
 
@@ -11,12 +11,14 @@ const { version } = require("../package.json");
 
 const HELP = `Usage:
   tailopsd snapshot [--all-peers] [--no-host] [--pretty] [--output ABSOLUTE_PATH]
-                    [--health-output ABSOLUTE_PATH]
+                    [--health-output ABSOLUTE_PATH] [--user-units ABSOLUTE_PATH]
+  tailopsd user-units [--output ABSOLUTE_PATH]
   tailopsd doctor [--pretty]
   tailopsd version
 
 Commands:
   snapshot     Produce one read-only TailOps Fleet observation.
+  user-units   List every account's failing user services. Needs root.
   doctor       Check the Linux CLI and optional systemd-timer requirements.
   version      Print the installed tailopsd version.
 
@@ -27,6 +29,7 @@ Options:
   --output     Atomically write the observation to an absolute path (mode 600).
   --health-output
                Also write the health-only document, without peers or addresses (mode 644).
+  --user-units Include the user services listed in a file written by user-units.
   -h, --help   Show this help.
 `;
 
@@ -39,6 +42,7 @@ export async function runCLI(
   {
     collectStatus = collectTailscaleStatus,
     collectHost = collectHostHealth,
+    collectUnits = collectUserUnits,
     inspectRuntime = inspectLinuxRuntime,
     writeObservation = writeObservationFile,
     now = () => new Date(),
@@ -71,14 +75,35 @@ export async function runCLI(
     return report.status === "ready" ? 0 : 4;
   }
 
+  if (args[0] === "user-units") {
+    const [option, unitsPath, ...extra] = args.slice(1);
+    if (option !== undefined && (option !== "--output" || !unitsPath || extra.length)) {
+      writeLine(writeStderr, "tailopsd: user-units takes only --output and an absolute path");
+      return 2;
+    }
+    try {
+      const units = await collectUnits();
+      if (unitsPath) {
+        await writeObservation(unitsPath, units, { mode: 0o644 });
+      } else {
+        writeLine(writeStdout, JSON.stringify(units));
+      }
+      return 0;
+    } catch (error) {
+      writeLine(writeStderr, `tailopsd: ${error.message}`);
+      return 3;
+    }
+  }
+
   if (args[0] !== "snapshot") {
-    writeLine(writeStderr, "tailopsd: expected snapshot, doctor, or version");
+    writeLine(writeStderr, "tailopsd: expected snapshot, user-units, doctor, or version");
     writeStderr(HELP);
     return 2;
   }
 
   let outputPath = null;
   let healthOutputPath = null;
+  let userUnitsPath = null;
   const snapshotFlags = [];
   for (let index = 1; index < args.length; index += 1) {
     const argument = args[index];
@@ -96,6 +121,13 @@ export async function runCLI(
         return 2;
       }
       index += 1;
+    } else if (argument === "--user-units") {
+      userUnitsPath = args[index + 1] ?? null;
+      if (!userUnitsPath || userUnitsPath.startsWith("--")) {
+        writeLine(writeStderr, "tailopsd: --user-units requires an absolute path");
+        return 2;
+      }
+      index += 1;
     } else if (argument === "--all-peers" || argument === "--pretty" || argument === "--no-host") {
       snapshotFlags.push(argument);
     } else {
@@ -107,7 +139,7 @@ export async function runCLI(
   try {
     const [status, host] = await Promise.all([
       collectStatus(),
-      snapshotFlags.includes("--no-host") ? null : collectHost(),
+      snapshotFlags.includes("--no-host") ? null : collectHost({ userUnitsPath }),
     ]);
     const observation = buildFleetObservation(status, {
       includeProviderNodes: snapshotFlags.includes("--all-peers"),
