@@ -185,6 +185,29 @@ final class TailnetMonitorRefreshTests: XCTestCase {
         XCTAssertEqual(second.health?.collector, "peer-1")
     }
 
+    func testAHostRemovedFromSettingsLosesItsLastReading() async throws {
+        let store = RecordingTailnetStore()
+        let provider = FakeHealthProvider()
+        await provider.set(TailnetNodeHealth(collector: "peer-1", observedAt: Date()))
+        let settings = FakeHealthSettings()
+        settings.names = ["peer-1", "peer-2"]
+        let monitor = TailnetMonitor(
+            statusProvider: FakeStatusProvider(peerCount: 2),
+            healthProvider: provider,
+            healthSources: { settings.names },
+            tailnetStore: store,
+            requestStore: InMemoryTailOpsStore()
+        )
+        await monitor.refresh()
+        XCTAssertNotNil(store.savedSnapshots.last?.hosts.first { $0.id == "peer-1" }?.health)
+
+        settings.names = ["peer-2"]
+        await provider.set(nil)
+        await monitor.refresh()
+
+        XCTAssertNil(store.savedSnapshots.last?.hosts.first { $0.id == "peer-1" }?.health)
+    }
+
     func testOnlyConfiguredOnlinePeersAreAskedForHealth() async throws {
         let provider = FakeHealthProvider()
         let monitor = TailnetMonitor(
@@ -257,6 +280,11 @@ private struct ExpiringKeyStatusProvider: TailscaleStatusProviding {
             """.utf8
         )
     }
+}
+
+@MainActor
+private final class FakeHealthSettings {
+    var names: [String] = []
 }
 
 private actor FakeHealthProvider: FleetHealthProviding {
