@@ -136,11 +136,18 @@ public struct TailnetNodeHealthParser: Sendable {
             uptimeSeconds: host.uptimeSeconds,
             memoryAvailableRatio: memoryRatio,
             rootDiskUsedRatio: diskRatio,
-            failedUnits: host.failedUnits ?? [],
-            failedUserUnits: host.failedUserUnits,
+            failedUnits: (host.failedUnits ?? []).map(Self.oneLine),
+            failedUserUnits: host.failedUserUnits?.map(Self.oneLine),
             temperatureCelsius: host.temperatureCelsius,
-            warnings: host.warnings ?? []
+            warnings: (host.warnings ?? []).map(Self.oneLine)
         )
+    }
+
+    /// The node wrote this text and it ends up in an agent's prompt, so it may not add lines there.
+    /// systemd allows 255 characters in a unit name.
+    private static func oneLine(_ text: String) -> String {
+        let words = text.components(separatedBy: .controlCharacters.union(.newlines))
+        return String(words.filter { !$0.isEmpty }.joined(separator: " ").prefix(255))
     }
 
     /// tailopsd writes JavaScript ISO timestamps, which carry milliseconds.

@@ -46,6 +46,34 @@ public struct RefreshTailOpsWidgetIntent: AppIntent {
     }
 }
 
+public struct FixHostIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Fix Host"
+    public static let description = IntentDescription("Starts an agent thread about a host's problem.")
+    public static let openAppWhenRun = false
+    /// Only a click may start an agent, so Shortcuts, Spotlight and Siri do not get to see this.
+    public static let isDiscoverable = false
+
+    @Parameter(title: "Host")
+    public var hostID: String
+
+    public init() {
+        hostID = ""
+    }
+
+    public init(hostID: String) {
+        self.hostID = hostID
+    }
+
+    public func perform() async throws -> some IntentResult {
+        try SharedSnapshotStore().saveFixRequest(TailOpsFixRequest(hostID: hostID))
+        // The app opens the finished thread itself, so it stays in the background here.
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        try await NSWorkspace.shared.open(TailOpsFixSignal.url, configuration: configuration)
+        return .result()
+    }
+}
+
 public struct OpenSSHInTerminalIntent: AppIntent {
     public static let title: LocalizedStringResource = "Open SSH in Terminal"
     public static let description = IntentDescription("Opens an SSH session in Terminal.")

@@ -119,7 +119,20 @@ struct TailOpsSettingsView: View {
                 )
                 appControls
                 TailOpsUpdatePanel(updater: TailOpsAppUpdater.shared)
-                FleetHealthPanel()
+                TextSettingPanel(
+                    title: "Fleet health",
+                    systemImage: "heart.text.square",
+                    placeholder: "Tailscale names, e.g. home-server",
+                    explanation: "Every 15 minutes TailOps reads the tailopsd health file each host shares on your tailnet, and shows it on that host's widget tile. Leave empty to turn this off.",
+                    key: FleetHealthSettings.sourcesKey
+                )
+                TextSettingPanel(
+                    title: "Fix button",
+                    systemImage: "wrench.and.screwdriver",
+                    placeholder: "T3 Code project folder, e.g. ~/Projects/home-server",
+                    explanation: "Adds Fix to hosts that need attention, from the next refresh. A click starts a T3 Code thread in this project with the host's report. The agent looks first and asks before it changes anything. Leave empty to turn this off.",
+                    key: FixSettings.projectFolderKey
+                )
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Widget-first by design", systemImage: "rectangle.3.group")
@@ -368,17 +381,29 @@ struct TailOpsSettingsView: View {
     }
 }
 
-/// Linux Fleet nodes whose tailopsd health TailOps reads over the tailnet.
-private struct FleetHealthPanel: View {
-    @AppStorage(FleetHealthSettings.sourcesKey) private var sources = ""
+/// One text setting that lives in the app's defaults and is off while empty.
+private struct TextSettingPanel: View {
+    let title: String
+    let systemImage: String
+    let placeholder: String
+    let explanation: String
+    @AppStorage private var value: String
+
+    init(title: String, systemImage: String, placeholder: String, explanation: String, key: String) {
+        self.title = title
+        self.systemImage = systemImage
+        self.placeholder = placeholder
+        self.explanation = explanation
+        _value = AppStorage(wrappedValue: "", key)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Fleet health", systemImage: "heart.text.square")
+            Label(title, systemImage: systemImage)
                 .font(.headline)
-            TextField("Tailscale names, e.g. home-server", text: $sources)
+            TextField(placeholder, text: $value)
                 .textFieldStyle(.roundedBorder)
-            Text("Every 15 minutes TailOps reads the tailopsd health file each host shares on your tailnet, and shows it on that host's widget tile. Leave empty to turn this off.")
+            Text(explanation)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

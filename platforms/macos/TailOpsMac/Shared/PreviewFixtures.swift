@@ -112,6 +112,7 @@ public final class InMemoryTailOpsStore: @unchecked Sendable,
     private var snapshot: TailnetSnapshot?
     private var actionConfiguration: TailnetActionConfiguration?
     private var refreshRequest: TailOpsRefreshRequest?
+    private var fixRequest: TailOpsFixRequest?
     private var refreshHealth: TailOpsRefreshHealth?
 
     public init(
@@ -160,6 +161,17 @@ public final class InMemoryTailOpsStore: @unchecked Sendable,
 
     public func clearRefreshRequest() throws {
         withLock { refreshRequest = nil }
+    }
+
+    public func saveFixRequest(_ request: TailOpsFixRequest) throws {
+        withLock { fixRequest = request }
+    }
+
+    public func takeFixRequest() throws -> TailOpsFixRequest? {
+        withLock {
+            defer { fixRequest = nil }
+            return fixRequest
+        }
     }
 
     private func withLock<Result>(_ operation: () throws -> Result) rethrows -> Result {

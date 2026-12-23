@@ -62,6 +62,27 @@ public enum TailOpsSettingsOpenSignal {
     public static let url = URL(string: "tailops://settings")!
 }
 
+/// One click on a widget's Fix button, saved for the app before the widget opens `tailops://fix`.
+/// The link alone does nothing, so a web page that opens it cannot start an agent.
+public struct TailOpsFixRequest: Codable, Equatable, Sendable {
+    public let hostID: String
+    public let requestedAt: Date
+
+    public init(hostID: String, requestedAt: Date = Date()) {
+        self.hostID = hostID
+        self.requestedAt = requestedAt
+    }
+
+    /// A minute covers launching the app; anything older is a click that never arrived.
+    public func isFresh(at date: Date = Date()) -> Bool {
+        abs(date.timeIntervalSince(requestedAt)) < 60
+    }
+}
+
+public enum TailOpsFixSignal {
+    public static let url = URL(string: "tailops://fix")!
+}
+
 public enum TailOpsHostDetailsSignal {
     public static let host = "host"
 

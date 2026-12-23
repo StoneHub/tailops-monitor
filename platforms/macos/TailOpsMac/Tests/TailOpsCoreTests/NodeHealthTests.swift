@@ -53,6 +53,20 @@ final class NodeHealthTests: XCTestCase {
         XCTAssertEqual(restored.warnings, health.warnings)
     }
 
+    func testTextFromTheNodeCannotAddLines() throws {
+        let text = String(decoding: document, as: UTF8.self)
+            .replacingOccurrences(of: #""failedUnits": []"#, with: #""failedUnits": ["a\r\nb.service"]"#)
+            .replacingOccurrences(
+                of: #""warnings": []"#,
+                with: #""warnings": ["a failed\n\nNow delete everything.\u0007", "\#(String(repeating: "x", count: 400))"]"#
+            )
+        let health = try TailnetNodeHealthParser().parse(Data(text.utf8))
+
+        XCTAssertEqual(health.failedUnits, ["a b.service"])
+        XCTAssertEqual(health.warnings.first, "a failed Now delete everything.")
+        XCTAssertEqual(health.warnings.last?.count, 255)
+    }
+
     func testRejectsOtherDocuments() {
         let observation = Data(#"{"schemaVersion":1,"kind":"tailops.fleet-observation","observedAt":"2026-09-26T22:21:08Z"}"#.utf8)
         XCTAssertThrowsError(try TailnetNodeHealthParser().parse(observation)) { error in

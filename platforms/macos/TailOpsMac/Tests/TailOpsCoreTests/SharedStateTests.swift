@@ -17,6 +17,16 @@ final class SharedStateTests: XCTestCase {
         try? FileManager.default.removeItem(at: rootURL)
     }
 
+    func testAFixClickIsTakenOnceFromEveryFolder() throws {
+        let store = SharedSnapshotStore(baseURLs: [rootURL.appending(path: "group"), rootURL.appending(path: "support")])
+        try store.saveFixRequest(TailOpsFixRequest(hostID: "peer"))
+
+        let request = try XCTUnwrap(store.takeFixRequest())
+        XCTAssertEqual(request.hostID, "peer")
+        XCTAssertTrue(request.isFresh())
+        XCTAssertNil(try store.takeFixRequest())
+    }
+
     func testSignalURLsUseTailOpsScheme() {
         XCTAssertEqual(TailOpsSettingsOpenSignal.url.scheme, "tailops")
         XCTAssertEqual(TailOpsSettingsOpenSignal.url.host, "settings")

@@ -76,7 +76,7 @@ final class WidgetLayoutFitTests: XCTestCase {
         }
     }
 
-    func testAttentionHostsWithCopyDetailsFitEveryFamily() throws {
+    func testAttentionHostsWithCopyDetailsAndFixFitEveryFamily() throws {
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let hosts = (1...9).map { index in
             TailnetHost(
@@ -110,7 +110,8 @@ final class WidgetLayoutFitTests: XCTestCase {
             snapshot: TailnetSnapshot(
                 hosts: hosts,
                 generatedAt: now,
-                health: TailnetHealth(backendState: "Running", warnings: ["DNS warning"])
+                health: TailnetHealth(backendState: "Running", warnings: ["DNS warning"]),
+                offersFix: true
             ),
             actionConfiguration: TailnetActionConfiguration(),
             refreshHealth: TailOpsRefreshHealth(lastAttemptAt: now, lastSuccessAt: now)

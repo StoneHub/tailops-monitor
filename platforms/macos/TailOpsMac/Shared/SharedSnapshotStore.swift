@@ -18,6 +18,9 @@ public protocol TailOpsAppGroupRequestStoring {
     func loadRefreshRequest() throws -> TailOpsRefreshRequest?
     func saveRefreshRequest(_ request: TailOpsRefreshRequest) throws
     func clearRefreshRequest() throws
+    func saveFixRequest(_ request: TailOpsFixRequest) throws
+    /// Returns the saved click and removes it, so one click runs once.
+    func takeFixRequest() throws -> TailOpsFixRequest?
 }
 
 public protocol TailOpsCompanionSecretStoring: Sendable {
@@ -162,6 +165,16 @@ public struct SharedSnapshotStore:
 
     public func clearRefreshRequest() throws {
         try delete(path: "tailops-refresh-request.json")
+    }
+
+    public func saveFixRequest(_ request: TailOpsFixRequest) throws {
+        let data = try JSONEncoder.tailops.encode(request)
+        try write(data, path: "tailops-fix-request.json")
+    }
+
+    public func takeFixRequest() throws -> TailOpsFixRequest? {
+        defer { try? delete(path: "tailops-fix-request.json") }
+        return try loadFirstExisting(path: "tailops-fix-request.json", as: TailOpsFixRequest.self)
     }
 
     public func loadRefreshHealth() throws -> TailOpsRefreshHealth? {
