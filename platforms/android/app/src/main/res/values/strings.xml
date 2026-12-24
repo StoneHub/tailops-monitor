@@ -1,4 +1,22 @@
 <resources>
     <string name="app_name">TailOps</string>
     <string name="notification_listener_label">TailOps OTP Forwarding</string>
+    <string name="widget_label">Wireless debugging</string>
+    <string name="widget_description">Tap to reconnect wireless debugging and see the address your Mac connects to.</string>
+    <string name="widget_title_ready">Ready to connect</string>
+    <string name="widget_title_on">Debugging on</string>
+    <string name="widget_title_off">Debugging off</string>
+    <string name="widget_detail_off">Tap to turn on</string>
+    <string name="widget_detail_finding_port">Finding port…</string>
+    <string name="widget_detail_reconnecting">Off and on again</string>
+    <string name="widget_detail_not_answering">Tap to reconnect</string>
+    <string name="widget_preview_detail" translatable="false">100.118.0.1:41234</string>
+    <string name="widget_turn_off">Turn off wireless debugging</string>
+    <string name="widget_content_description">Wireless debugging: %1$s, %2$s. Double tap to reconnect.</string>
+    <string name="widget_content_description_setup">Wireless debugging: %1$s, %2$s. Double tap to finish setup.</string>
+    <string name="state_reconnecting">Reconnecting…</string>
+    <string name="state_not_answering">Not answering</string>
+    <string name="state_waiting_for_wifi">Waiting for Wi-Fi</string>
+    <string name="state_needs_permission">Needs setup</string>
+    <string name="state_dev_options_off">Developer options off</string>
 </resources>

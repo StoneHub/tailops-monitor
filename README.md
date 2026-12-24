@@ -9,7 +9,7 @@ TailOps is a macOS-first Tailscale companion. The supported product is the Widge
 | Native macOS app and widget | Supported product | Signed App Group build, installed app, running process, and WidgetKit registration are separate checks |
 | Linux `tailopsd` CLI | Platform project | Versioned read-only observation contract; package, host, install, runtime, and Fleet transport are separate checks |
 | Taildrop Finder Service | Supported same-account transfer path | Requires the local Tailscale CLI and a reachable destination |
-| Android Companion (OTP) | Tailnet-only companion app (`platforms/android/`) | On-device OTP extraction, AES-256-GCM over Tailscale, Keychain/Keystore secrets, F-Droid release (`android-v*`) |
+| Android Companion | Tailnet-only companion app (`platforms/android/`) | On-device OTP extraction, AES-256-GCM over Tailscale, Keychain/Keystore secrets, wireless debugging reconnect widget, F-Droid release (`android-v*`) |
 
 TailOps is the live operational client for Monroe's Fleet. The separate private Fleet repository owns durable identity, desired state, runbooks, and dated evidence. TailOps does not import that inventory or treat it as live health. See [ADR-0002](docs/adr/0002-fleet-integration.md).
 
@@ -17,7 +17,7 @@ TailOps is the live operational client for Monroe's Fleet. The separate private 
 
 ```text
 platforms/macos/TailOpsMac/       Native app, widget, shared state, intents, and Swift tests
-platforms/android/                Android companion app (`dev.tailops.companion`) for OTP forwarding
+platforms/android/                Android companion app (`dev.tailops.companion`): OTP forwarding and reconnect widget
 platforms/linux/tailopsd/         Read-only Linux Fleet observation CLI and contract tests
 docs/                             Current agent guidance, architecture decisions, and history
 ```
@@ -119,6 +119,20 @@ On Android 15+, if the OS redacts sensitive OTP notification text, run:
 ```bash
 adb shell appops set dev.tailops.companion RECEIVE_SENSITIVE_NOTIFICATIONS allow
 ```
+
+### Wireless debugging widget
+
+The companion app has a home-screen widget (Android 11+) that reconnects wireless debugging in one tap: off, a one-second wait, on, then it shows the address once the phone accepts connections. Android starts its debugging service only when that switch changes from off to on, so a phone can say "on" and still refuse every computer until it is cycled. The widget's power button turns wireless debugging off. It works without a paired Mac.
+
+Changing the switch needs a permission only adb can grant, once per install:
+
+```bash
+adb shell pm grant dev.tailops.companion android.permission.WRITE_SECURE_SETTINGS
+```
+
+The app uses it only for the wireless debugging switch, and only when you tap. The [Connect Android](https://github.com/StoneHub/connect-android) phone app has the same widget, plus an option to reconnect by itself after Wi-Fi changes.
+
+A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair and grant it separately.
 
 ## Validation gates
 

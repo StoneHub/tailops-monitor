@@ -30,6 +30,9 @@ android {
             )
         }
         debug {
+            // Installs beside the F-Droid release, which is signed with another key.
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "TailOps (test)")
             isMinifyEnabled = false
         }
     }

@@ -4,4 +4,5 @@ How it works:
 - Pair once by scanning the QR code in TailOps Settings → Companion on your Mac.
 - Extracts verification codes on-device from incoming notifications (SMS, RCS, authenticator alerts) so message bodies never leave your phone.
 - Encrypts every event with AES-256-GCM and a per-pairing secret stored in Android Keystore and macOS Keychain, sent directly over your tailnet with replay protection and short expiry.
+- Reconnects wireless debugging (ADB) from a home-screen widget in one tap, for phones that say it is on but refuse to connect. Needs a one-time permission granted over adb.
 - Zero background polling, no cloud relay, and no browser tab to keep alive.

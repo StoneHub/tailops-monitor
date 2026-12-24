@@ -383,6 +383,10 @@ private fun TailOpsCompanionScreen(
                 }
             )
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WirelessDebuggingCard(resumeTick = resumeTick)
+            }
+
             RecentActivityCard(entries = activityLog)
 
             Text(
@@ -789,7 +793,7 @@ private fun DiagnosticsCard(
 }
 
 @Composable
-private fun DiagnosticRow(
+internal fun DiagnosticRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     detail: String,
