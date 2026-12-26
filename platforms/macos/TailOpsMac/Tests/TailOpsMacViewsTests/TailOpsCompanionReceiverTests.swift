@@ -253,11 +253,11 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
     func testListenerParametersEnableLocalEndpointReuseForDualStackTailnetBinding() throws {
         let port = try XCTUnwrap(TailOpsCompanionReceiverService.port(from: 39118))
         let parameters = TailOpsCompanionReceiverService.listenerParameters(
-            host: .init("100.70.142.75"),
+            host: .init("100.64.0.75"),
             port: port
         )
         XCTAssertTrue(parameters.allowLocalEndpointReuse)
-        XCTAssertEqual(parameters.requiredLocalEndpoint, .hostPort(host: .init("100.70.142.75"), port: port))
+        XCTAssertEqual(parameters.requiredLocalEndpoint, .hostPort(host: .init("100.64.0.75"), port: port))
     }
 
     @MainActor
