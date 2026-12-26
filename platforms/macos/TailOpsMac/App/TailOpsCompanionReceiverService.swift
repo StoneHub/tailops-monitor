@@ -602,7 +602,8 @@ final class TailOpsCompanionSettingsModel: ObservableObject {
         self.listenerStatus = receiver.currentStatus()
         self.lastEvent = try? store.loadCompanionLastEvent()
         self.observationTask = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: .tailOpsCompanionStatusDidChange) {
+            // Xcode 16 refuses to pass a Notification across actors, so drop it first.
+            for await _ in NotificationCenter.default.notifications(named: .tailOpsCompanionStatusDidChange).map({ _ in () }) {
                 guard let self else { break }
                 self.refreshLiveState()
             }
