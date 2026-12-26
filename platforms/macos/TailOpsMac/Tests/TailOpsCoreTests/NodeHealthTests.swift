@@ -100,17 +100,17 @@ final class NodeHealthTests: XCTestCase {
         let health = TailnetNodeHealth(collector: "fcfdev", observedAt: Date())
         let host = TailnetHost(
             id: "n1", name: "FCF Dev Box", role: .peer, status: .online, operatingSystem: "linux",
-            primaryAddress: nil, magicDNSName: "fcfdev.tail8797e7.ts.net", lastSeen: nil, services: []
+            primaryAddress: nil, magicDNSName: "fcfdev.example.ts.net", lastSeen: nil, services: []
         )
         let other = TailnetHost(
             id: "n2", name: "fcfdev2", role: .peer, status: .online, operatingSystem: "linux",
-            primaryAddress: nil, magicDNSName: "fcfdev2.tail8797e7.ts.net", lastSeen: nil, services: []
+            primaryAddress: nil, magicDNSName: "fcfdev2.example.ts.net", lastSeen: nil, services: []
         )
 
         XCTAssertTrue(health.matches(host))
         XCTAssertFalse(health.matches(other))
         // Settings accepts any of the names Tailscale shows for a host.
-        for name in ["fcf dev box", "FCFDEV", "fcfdev.tail8797e7.ts.net"] {
+        for name in ["fcf dev box", "FCFDEV", "fcfdev.example.ts.net"] {
             XCTAssertTrue(host.isNamed(name), name)
         }
         XCTAssertFalse(host.isNamed("fcfdev.other.ts.net"))
