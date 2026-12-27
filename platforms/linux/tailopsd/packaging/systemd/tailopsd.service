@@ -11,8 +11,8 @@ User=tailopsd
 Group=tailopsd
 WorkingDirectory=/var/lib/tailopsd
 # An account's service manager answers only that account. "+" runs this one command as root,
-# outside the restrictions below, so it can ask each manager what is failing. It writes a
-# list of names for the restricted collector to read. If it cannot, the report says so.
+# outside the restrictions below, so it can ask each manager what is failing and measure
+# a separate /home before ProtectHome hides it. The restricted collector reads the results.
 RuntimeDirectory=tailopsd
 ExecStartPre=-+/opt/tailopsd/current/bin/tailopsd.js user-units --output /run/tailopsd/user-units.json
 ExecStart=/opt/tailopsd/current/bin/tailopsd.js snapshot --user-units /run/tailopsd/user-units.json --output /var/lib/tailopsd/fleet-observation.json --health-output /var/lib/tailopsd/host-health.json
