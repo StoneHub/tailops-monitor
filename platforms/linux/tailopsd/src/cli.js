@@ -18,7 +18,7 @@ const HELP = `Usage:
 
 Commands:
   snapshot     Produce one read-only TailOps Fleet observation.
-  user-units   List every account's failing user services. Needs root.
+  user-units   Check failing user services and a separate /home disk. Needs root.
   doctor       Check the Linux CLI and optional systemd-timer requirements.
   version      Print the installed tailopsd version.
 
@@ -29,7 +29,7 @@ Options:
   --output     Atomically write the observation to an absolute path (mode 600).
   --health-output
                Also write the health-only document, without peers or addresses (mode 644).
-  --user-units Include the user services listed in a file written by user-units.
+  --user-units Read user services and /home disk usage from the user-units file.
   -h, --help   Show this help.
 `;
 
@@ -87,6 +87,11 @@ export async function runCLI(
         await writeObservation(unitsPath, units, { mode: 0o644 });
       } else {
         writeLine(writeStdout, JSON.stringify(units));
+      }
+      // A partial file still gives the restricted snapshot the other reading.
+      if (units.failedUserUnits === null || units.homeDisk === null) {
+        writeLine(writeStderr, "tailopsd: user-units checks incomplete");
+        return 3;
       }
       return 0;
     } catch (error) {

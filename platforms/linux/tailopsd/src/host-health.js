@@ -48,6 +48,17 @@ async function readDisk(mount, { statFilesystem = statfs } = {}) {
   };
 }
 
+async function readHomeDisk({ inspect = stat, statFilesystem } = {}) {
+  let home;
+  try {
+    home = await inspect("/home");
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  if (home.dev !== (await inspect("/")).dev) return readDisk("/home", { statFilesystem });
+}
+
 async function readMaximumTemperature({ listDirectory = readdir, read = readFile } = {}) {
   const zones = (await listDirectory("/sys/class/thermal")).filter((name) => name.startsWith("thermal_zone"));
   const readings = await Promise.all(zones.map(async (zone) => {
@@ -71,7 +82,7 @@ async function readFailedUnits({ run = execFileAsync } = {}) {
  * The failing user services of every account that has a service manager running. A manager
  * answers only its own account, so this needs root, and asks as each account in turn.
  */
-export async function collectUserUnits({
+async function readFailedUserUnits({
   listDirectory = readdir,
   inspect = stat,
   run = execFileAsync,
@@ -93,13 +104,25 @@ export async function collectUserUnits({
     });
     parseFailedUnits(stdout).forEach((unit) => failing.add(unit));
   }
-  return { schemaVersion: 1, kind: "tailops.user-units", failedUserUnits: [...failing].sort() };
+  return [...failing].sort();
 }
 
-async function readUserUnits(path, { read = readFile } = {}) {
-  const { failedUserUnits } = JSON.parse(await read(path, "utf8"));
-  if (!Array.isArray(failedUserUnits)) throw new TypeError("not a user-units document");
-  return failedUserUnits;
+// Only the pre-step can see the real /home under ProtectHome. Keep the two checks
+// independent: null means a check failed, omitted homeDisk means no separate disk.
+export async function collectUserUnits(options = {}) {
+  const [failedUserUnits, homeDisk] = await Promise.all([
+    readFailedUserUnits(options).catch(() => null),
+    readHomeDisk(options).catch(() => null),
+  ]);
+  const report = { schemaVersion: 1, kind: "tailops.user-units", failedUserUnits };
+  if (homeDisk !== undefined) report.homeDisk = homeDisk;
+  return report;
+}
+
+async function readUserChecks(path, read) {
+  const report = JSON.parse(await read(path, "utf8"));
+  if (!Object.hasOwn(report, "failedUserUnits")) throw new TypeError("not a user-units document");
+  return report;
 }
 
 function describeFailing(units) {
@@ -127,6 +150,9 @@ export function healthWarnings(host) {
   if (host.probeErrors?.includes("systemd-user-units")) {
     warnings.push("user services were not checked");
   }
+  if (host.probeErrors?.includes("home-disk")) {
+    warnings.push("disk /home was not checked");
+  }
   if (host.temperatureCelsius !== null && host.temperatureCelsius >= TEMPERATURE_WARNING_CELSIUS) {
     warnings.push(`hottest sensor at ${Math.round(host.temperatureCelsius)} °C`);
   }
@@ -140,10 +166,10 @@ export function healthWarnings(host) {
 export async function collectHostHealth({
   read = readFile,
   listDirectory = readdir,
+  inspect = stat,
   statFilesystem = statfs,
   run = execFileAsync,
   system = os,
-  mounts = ["/"],
   userUnitsPath = null,
 } = {}) {
   const probeErrors = [];
@@ -156,12 +182,31 @@ export async function collectHostHealth({
     }
   };
 
-  const [osName, memory, disks, failedUnits, failedUserUnits, temperatureCelsius] = await Promise.all([
+  const checks = userUnitsPath ? readUserChecks(userUnitsPath, read) : null;
+  const [osName, memory, rootDisk, homeDisk, failedUnits, failedUserUnits, temperatureCelsius] = await Promise.all([
     probe("os-release", async () => parseOSRelease(await read("/etc/os-release", "utf8"))),
     probe("meminfo", async () => parseMeminfo(await read("/proc/meminfo", "utf8"))),
-    probe("disk", async () => Promise.all(mounts.map((mount) => readDisk(mount, { statFilesystem })))),
+    probe("disk", () => readDisk("/", { statFilesystem })),
+    probe("home-disk", async () => {
+      if (!checks) return readHomeDisk({ inspect, statFilesystem });
+      const { homeDisk } = await checks;
+      if (homeDisk === undefined) return null; // Shared disk or an older file.
+      const { mount, totalBytes, availableBytes } = homeDisk ?? {};
+      if (mount !== "/home" || !Number.isSafeInteger(totalBytes) || totalBytes <= 0
+        || !Number.isSafeInteger(availableBytes) || availableBytes < 0 || availableBytes > totalBytes) {
+        throw new TypeError("invalid /home reading");
+      }
+      return { mount, totalBytes, availableBytes };
+    }),
     probe("systemd-failed-units", async () => readFailedUnits({ run })),
-    probe("systemd-user-units", async () => (userUnitsPath ? readUserUnits(userUnitsPath, { read }) : null)),
+    probe("systemd-user-units", async () => {
+      if (!checks) return null;
+      const { failedUserUnits } = await checks;
+      if (!Array.isArray(failedUserUnits) || failedUserUnits.some((name) => typeof name !== "string")) {
+        throw new TypeError("invalid user services");
+      }
+      return failedUserUnits;
+    }),
     probe("thermal", async () => readMaximumTemperature({ listDirectory, read })),
   ]);
 
@@ -174,7 +219,7 @@ export async function collectHostHealth({
     uptimeSeconds: Math.round(system.uptime()),
     loadAverage: system.loadavg().map((value) => Math.round(value * 100) / 100),
     memory,
-    disks: disks ?? [],
+    disks: [rootDisk, homeDisk].filter(Boolean),
     failedUnits,
     // null means nobody asked; see `--user-units`.
     failedUserUnits,

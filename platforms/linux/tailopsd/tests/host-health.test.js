@@ -37,6 +37,7 @@ function readers(overrides = {}) {
       return files[path];
     },
     listDirectory: async () => ["cooling_device0", "thermal_zone0", "thermal_zone1"],
+    inspect: async () => ({ dev: 1 }),
     statFilesystem: async () => ({ blocks: 100, bavail: 60, bsize: GiB / 100 }),
     run: async () => ({ stdout: "" }),
     ...overrides,
@@ -105,7 +106,7 @@ test("user services are asked for as each account, skipping system accounts", as
       assert.equal(path, "/run/user");
       return ["120", "1001", "1002"];
     },
-    inspect: async (path) => ({ uid: owners[path], gid: owners[path] }),
+    inspect: async (path) => ({ uid: owners[path], gid: owners[path], dev: 1 }),
     run: async (command, args, options) => {
       calls.push({ command, args, uid: options.uid, gid: options.gid, env: options.env });
       return { stdout: options.uid === 1001 ? "t3code.service loaded activating auto-restart T3 Code\n" : "" };
@@ -121,9 +122,9 @@ test("user services are asked for as each account, skipping system accounts", as
   assert.deepEqual(calls[0].env, { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/run/user/1001" });
 });
 
-test("user services reach the report only when asked for", async () => {
+function withFile(text) {
   const path = "/run/tailopsd/user-units.json";
-  const withFile = (text) => readers({
+  return readers({
     userUnitsPath: path,
     read: async (name) => {
       if (name === path && text !== null) return text;
@@ -131,6 +132,78 @@ test("user services reach the report only when asked for", async () => {
       return files[name];
     },
   });
+}
+
+test("a separate /home reaches the protected snapshot and warns at 90% without rechecking /home", async () => {
+  const probes = {
+    listDirectory: async () => [],
+    inspect: async (path) => ({ dev: path === "/" ? 1 : 2 }),
+    statFilesystem: async (path) => ({ blocks: 100, bavail: path === "/home" ? 10 : 80, bsize: 4096 }),
+  };
+  const extra = await collectUserUnits(probes);
+  const checked = [];
+  const host = await collectHostHealth({
+    ...withFile(JSON.stringify(extra)),
+    inspect: async (path) => { checked.push(path); },
+    statFilesystem: async (path) => { checked.push(path); return probes.statFilesystem(path); },
+  });
+  assert.deepEqual(checked, ["/"]);
+  assert.deepEqual(host.disks, [
+    { mount: "/", totalBytes: 409600, availableBytes: 327680 },
+    { mount: "/home", totalBytes: 409600, availableBytes: 40960 },
+  ]);
+  assert.deepEqual(host.warnings, ["disk /home is 90% full"]);
+  assert.deepEqual(host.probeErrors, []);
+  const direct = await collectHostHealth(readers(probes));
+  assert.deepEqual(direct.disks, host.disks);
+});
+
+test("an absent /home or one on the root filesystem is not a second disk", async () => {
+  for (const missing of [false, true]) {
+    const extra = await collectUserUnits({
+      listDirectory: async () => [],
+      inspect: async (path) => {
+        if (missing && path === "/home") throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        return { dev: 1 };
+      },
+      statFilesystem: async () => { throw new Error("unexpected home probe"); },
+    });
+    const host = await collectHostHealth(withFile(JSON.stringify(extra)));
+    assert.deepEqual(host.disks.map((disk) => disk.mount), ["/"]);
+    assert.deepEqual(host.probeErrors, []);
+    assert.deepEqual(host.warnings, []);
+  }
+});
+
+test("failed and malformed /home probes preserve root and user services", async () => {
+  const extra = await collectUserUnits({
+    listDirectory: async () => [],
+    inspect: async (path) => ({ dev: path === "/" ? 1 : 2 }),
+    statFilesystem: async () => { throw new Error("disk unavailable"); },
+  });
+  for (const document of [extra, { failedUserUnits: [], homeDisk: { mount: "/home", totalBytes: "bad" } }]) {
+    const host = await collectHostHealth(withFile(JSON.stringify(document)));
+    assert.deepEqual(host.disks.map((disk) => disk.mount), ["/"]);
+    assert.deepEqual(host.failedUserUnits, []);
+    assert.deepEqual(host.probeErrors, ["home-disk"]);
+    assert.deepEqual(host.warnings, ["disk /home was not checked"]);
+  }
+});
+
+test("a failing user manager does not hide a separate full /home", async () => {
+  const extra = await collectUserUnits({
+    listDirectory: async () => ["1000"],
+    inspect: async (path) => ({ uid: 1000, gid: 1000, dev: path === "/" ? 1 : 2 }),
+    run: async () => { throw new Error("user manager unavailable"); },
+    statFilesystem: async () => ({ blocks: 100, bavail: 0, bsize: 4096 }),
+  });
+  const host = await collectHostHealth(withFile(JSON.stringify(extra)));
+  assert.equal(host.failedUserUnits, null);
+  assert.deepEqual(host.probeErrors, ["systemd-user-units"]);
+  assert.deepEqual(host.warnings, ["disk /home is 100% full", "user services were not checked"]);
+});
+
+test("user services reach the report only when asked for", async () => {
 
   const unasked = await collectHostHealth(readers());
   assert.equal(unasked.failedUserUnits, null);
@@ -139,13 +212,15 @@ test("user services reach the report only when asked for", async () => {
   const failing = await collectHostHealth(withFile('{"failedUserUnits":["t3code.service"]}'));
   assert.deepEqual(failing.failedUserUnits, ["t3code.service"]);
   assert.deepEqual(failing.warnings, ["t3code failed"]);
+  assert.deepEqual(failing.disks.map((disk) => disk.mount), ["/"]);
+  assert.deepEqual(failing.probeErrors, []);
 
   // Asked for but unreadable: say so, instead of looking healthy.
   for (const text of [null, "{}", "not json"]) {
     const unchecked = await collectHostHealth(withFile(text));
     assert.equal(unchecked.failedUserUnits, null);
-    assert.deepEqual(unchecked.probeErrors, ["systemd-user-units"]);
-    assert.deepEqual(unchecked.warnings, ["user services were not checked"]);
+    assert.deepEqual(unchecked.probeErrors, ["home-disk", "systemd-user-units"]);
+    assert.deepEqual(unchecked.warnings, ["user services were not checked", "disk /home was not checked"]);
   }
 });
 
@@ -252,6 +327,9 @@ test("user-units writes a readable file, or prints it", async () => {
 
   const refused = { ...options, collectUnits: async () => { throw new Error("EPERM"); } };
   assert.equal(await runCLI(["user-units"], refused), 3);
+  const partial = { ...options, collectUnits: async () => ({ ...units, homeDisk: null }) };
+  assert.equal(await runCLI(["user-units", "--output", "/run/tailopsd/user-units.json"], partial), 3);
+  assert.deepEqual(writes.at(-1).document, { ...units, homeDisk: null });
 });
 
 test("snapshot passes the user-units file on to the health check", async () => {

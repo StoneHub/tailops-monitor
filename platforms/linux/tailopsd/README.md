@@ -28,9 +28,9 @@ Write a snapshot atomically with mode `600`:
 node bin/tailopsd.js snapshot --output /absolute/path/fleet-observation.json
 ```
 
-Each snapshot also records the collector node's own read-only health under `host`: OS, kernel, uptime, load, memory, root disk, failing systemd units, and the hottest thermal sensor. `host.warnings` lists what needs attention: a root disk at least 90% full, memory at or below 10% available, any failing unit by name, or a sensor at 80 °C or hotter. A unit counts as failing when it has failed or keeps crashing and restarting. A probe that cannot run is listed in `host.probeErrors` without failing the snapshot. Pass `--no-host` for the tailnet view alone.
+Each snapshot also records the collector node's own read-only health under `host`: OS, kernel, uptime, load, memory, `/` and a separate `/home` filesystem if present, failing systemd units, and the hottest thermal sensor. `host.warnings` lists what needs attention: either disk at least 90% full, memory at or below 10% available, any failing unit by name, or a sensor at 80 °C or hotter. A unit counts as failing when it has failed or keeps crashing and restarting. A probe that cannot run is listed in `host.probeErrors` without failing the snapshot. Pass `--no-host` for the tailnet view alone.
 
-Many services run under a person's account rather than the system's, and an account's service manager answers only that account. `user-units` runs as root, asks each manager in turn, and lists what is failing. `snapshot --user-units PATH` adds that list to the report as `host.failedUserUnits`; without it the field is `null`, meaning nobody asked. The systemd unit does both steps.
+Many services run under a person's account rather than the system's, and an account's service manager answers only that account. `user-units` runs as root, asks each manager in turn, and measures a separate `/home` before systemd hides it from the collector. `snapshot --user-units PATH` reads both results from that file. Without the file option, `snapshot` checks the disks directly and leaves `host.failedUserUnits` null.
 
 ```bash
 sudo node bin/tailopsd.js user-units
