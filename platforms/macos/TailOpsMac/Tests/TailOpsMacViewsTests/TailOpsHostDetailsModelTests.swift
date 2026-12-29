@@ -26,7 +26,7 @@ final class TailOpsHostDetailsModelTests: XCTestCase {
             )
         )
         let store = InMemoryTailOpsStore(snapshot: TailnetSnapshot(hosts: [initialHost], generatedAt: observedAt))
-        let model = TailOpsHostDetailsModel(hostID: "peer-fcfdev", tailnetStore: store)
+        let model = TailOpsHostDetailsModel(hostID: "peer-fcfdev", tailnetStore: store, settingsStore: store)
 
         XCTAssertEqual(model.host?.name, "fcfdev")
         XCTAssertEqual(model.sshTarget, "fcfdev.tailnet.ts.net")
@@ -64,6 +64,7 @@ final class TailOpsHostDetailsModelTests: XCTestCase {
         let model = TailOpsHostDetailsModel(
             hostID: "fcfdev",
             tailnetStore: store,
+            settingsStore: store,
             refreshHandler: {
                 refreshCalls += 1
                 try? store.save(TailnetSnapshot(hosts: [
@@ -89,5 +90,32 @@ final class TailOpsHostDetailsModelTests: XCTestCase {
         XCTAssertEqual(refreshCalls, 1)
         XCTAssertEqual(model.host?.name, "fcfdev")
         XCTAssertFalse(model.isRefreshing)
+    }
+
+    func testMacHostOmitsDefaultSSHAndRespectsConfiguredSSH() throws {
+        let macHost = TailnetHost(
+            id: "peer-studio",
+            name: "studio",
+            role: .peer,
+            status: .online,
+            operatingSystem: "macOS",
+            primaryAddress: "100.64.0.10",
+            magicDNSName: "studio.tailnet.ts.net",
+            lastSeen: nil,
+            services: []
+        )
+        let store = InMemoryTailOpsStore(snapshot: TailnetSnapshot(hosts: [macHost]))
+        let model = TailOpsHostDetailsModel(hostID: "peer-studio", tailnetStore: store, settingsStore: store)
+
+        XCTAssertNil(model.sshTarget)
+
+        try store.saveActionConfiguration(TailnetActionConfiguration(hostActions: [
+            TailnetHostActionConfiguration(hostID: "studio", actions: [
+                TailnetQuickAction(emoji: "🖥", title: "SSH", kind: .ssh, target: "monroe@studio.tailnet.ts.net"),
+            ]),
+        ]))
+        model.reloadFromStore()
+
+        XCTAssertEqual(model.sshTarget, "monroe@studio.tailnet.ts.net")
     }
 }
