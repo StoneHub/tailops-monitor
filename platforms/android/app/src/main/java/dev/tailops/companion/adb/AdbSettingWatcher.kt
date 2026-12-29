@@ -9,17 +9,18 @@ import android.content.Context
 
 /**
  * One-shot content-trigger job on the wireless-debugging setting. It wakes the
- * app only when the setting changes (from Settings, another app, or Android
- * itself), refreshes the widget, and schedules itself again.
+ * app only when the setting changes (from Settings, the tile, another app, or Android
+ * itself), refreshes the widget and tile, and schedules itself again.
  */
 class AdbSettingWatcher : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         if (!WirelessDebugging(this).isOn() && !Reconnect.inProgress) {
             PortFinder(this).clearCache()
+            KeepAlive.onDebuggingTurnedOff(this)
         }
         DebugSurfaces.refresh(this)
-        if (DebugWidgetProvider.ids(this).isNotEmpty()) schedule(this)
+        if (DebugWidgetProvider.ids(this).isNotEmpty() || KeepAlive.isOn(this)) schedule(this)
         return false
     }
 

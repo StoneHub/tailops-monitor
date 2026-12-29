@@ -14,6 +14,10 @@
     <string name="widget_turn_off">Turn off wireless debugging</string>
     <string name="widget_content_description">Wireless debugging: %1$s, %2$s. Double tap to reconnect.</string>
     <string name="widget_content_description_setup">Wireless debugging: %1$s, %2$s. Double tap to finish setup.</string>
+    <string name="tile_label">Wireless ADB</string>
+    <string name="tile_state_off">Off</string>
+    <string name="tile_state_on">On</string>
+    <string name="tile_state_on_port">On · port %1$d</string>
     <string name="state_reconnecting">Reconnecting…</string>
     <string name="state_not_answering">Not answering</string>
     <string name="state_waiting_for_wifi">Waiting for Wi-Fi</string>

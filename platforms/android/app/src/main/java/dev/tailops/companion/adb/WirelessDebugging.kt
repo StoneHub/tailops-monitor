@@ -34,6 +34,17 @@ class WirelessDebugging(context: Context) {
             .getOrDefault(false)
     }
 
+    /** Android revokes computer authorizations after 7 days of disuse unless this is 0. */
+    fun pairingsExpire(): Boolean =
+        Settings.Global.getLong(resolver, ADB_ALLOWED_CONNECTION_TIME, DEFAULT_ALLOWED_CONNECTION_TIME_MS) != 0L
+
+    fun setPairingsExpire(expire: Boolean): Boolean {
+        if (!canWriteSecureSettings()) return false
+        val value = if (expire) DEFAULT_ALLOWED_CONNECTION_TIME_MS else 0L
+        return runCatching { Settings.Global.putLong(resolver, ADB_ALLOWED_CONNECTION_TIME, value) }
+            .getOrDefault(false)
+    }
+
     /** The active network is often the Tailscale VPN, so look at every network. */
     @Suppress("DEPRECATION")
     fun onWifi(): Boolean {
@@ -58,6 +69,8 @@ class WirelessDebugging(context: Context) {
 
     companion object {
         private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
+        private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
+        private const val DEFAULT_ALLOWED_CONNECTION_TIME_MS = 7L * 24 * 60 * 60 * 1000
 
         val enabledUri: Uri get() = Settings.Global.getUriFor(ADB_WIFI_ENABLED)
 

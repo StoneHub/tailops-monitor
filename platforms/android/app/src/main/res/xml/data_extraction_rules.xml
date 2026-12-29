@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wireless debugging state belongs to one phone: its port, its Wi-Fi callbacks, and Stay connected. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="endpoint.xml" />
+        <exclude domain="sharedpref" path="keep_alive.xml" />
+        <exclude domain="sharedpref" path="widget_wifi.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="endpoint.xml" />
+        <exclude domain="sharedpref" path="keep_alive.xml" />
+        <exclude domain="sharedpref" path="widget_wifi.xml" />
+    </device-transfer>
+</data-extraction-rules>

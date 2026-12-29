@@ -6,7 +6,7 @@ data class Endpoint(val host: String, val port: Int) {
     val connectCommand: String get() = "adb connect $address"
 }
 
-/** Everything the widget and the app's card show. Free of Android types for unit tests. */
+/** Everything the tile, the widget and the app's card show. Free of Android types for unit tests. */
 sealed interface DebugState {
     /** WRITE_SECURE_SETTINGS has not been granted from a computer yet. */
     data object NeedsPermission : DebugState
@@ -53,6 +53,20 @@ sealed interface DebugState {
             else -> Off
         }
     }
+}
+
+/** What has to happen before the widget can show a final answer. */
+enum class Followup { NONE, WAIT_FOR_WIFI, FIND_PORT }
+
+/** An address from the previous network isn't ready to use until a lookup confirms it. */
+fun DebugState.whileChecking(verify: Boolean): DebugState =
+    if (verify && (this is DebugState.On || this == DebugState.NotAnswering)) DebugState.On(null) else this
+
+fun DebugState.followup(): Followup = when (this) {
+    DebugState.WaitingForWifi -> Followup.WAIT_FOR_WIFI
+    DebugState.NotAnswering -> Followup.FIND_PORT
+    is DebugState.On -> if (endpoint == null) Followup.FIND_PORT else Followup.NONE
+    else -> Followup.NONE
 }
 
 /**
