@@ -121,7 +121,7 @@ adb shell appops set dev.tailops.companion RECEIVE_SENSITIVE_NOTIFICATIONS allow
 
 ### Wireless debugging
 
-The companion app also controls wireless debugging on Android 11 and newer. It works without a paired Mac, and has everything the [Connect Android](https://github.com/StoneHub/connect-android) phone app has:
+The companion app also controls wireless debugging on Android 11 and newer. It works without a paired Mac, and replaces the retired [Connect Android](https://github.com/StoneHub/connect-android) phone app:
 
 - **Widget:** one tap reconnects: off, a one-second wait, on, then it shows the address once the phone accepts connections. Its power button turns wireless debugging off. When Wi-Fi returns, it checks the port again before it says **Ready to connect**. If Wi-Fi drops and returns while Android leaves the switch on, the widget is not told and can show the old address. A tap corrects it, and so does the 15-minute check when Stay connected is on.
 - **Wireless ADB tile** in Quick Settings: turns wireless debugging on or off and shows the current port. If the phone is not answering, a tap reconnects it.
@@ -136,15 +136,15 @@ Changing the switch needs a permission only adb can grant, once per install. In 
 adb shell pm grant dev.tailops.companion android.permission.WRITE_SECURE_SETTINGS
 ```
 
-The app shows both ways, with a copy button for the command, until it is granted. The grant survives updates and is removed on uninstall. The button of the same name in Connect Android does not cover TailOps, because Android grants this per app. TailOps uses it only for the wireless debugging switch and the approval timeout.
+The app shows both ways, with a copy button for the command, until it is granted. The grant survives updates and is removed on uninstall. Android grants this per app, so a permission given to Connect Android does not cover TailOps. TailOps uses it only for the wireless debugging switch and the approval timeout.
 
-If Connect Android's phone app is installed too, both can switch wireless debugging, and each shows what the other did. Turn on Stay connected in only one of them: with both on, their checks can overlap and one can restart a connection the other just made. TailOps says so in the app when it finds both.
+If Connect Android's phone app is still installed, turn its Stay connected off and uninstall it. With Stay connected on in both apps, their checks can overlap and one can restart a connection the other just made. TailOps says so in the app when it finds both.
 
 A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair it separately. **Allow Phone Controls** covers whichever of the two is installed; the command needs the `.dev` name.
 
 ## Android phones
 
-**Settings → Phones** connects Android phones to this Mac for wireless debugging. It appears when the Mac has `adb` (Android SDK Platform-Tools) or an Android device is on the tailnet. The details window of an Android host has a **Phones** button too.
+**Settings → Phones** connects Android phones to this Mac for wireless debugging. It needs `adb` from Android SDK Platform-Tools; if TailOps does not find it, the page asks where it is. The details window of an Android host has a **Phones** button too.
 
 - **Connect** and **Disconnect** work per phone. The list holds phones on USB, phones that advertise wireless debugging on this network, and your own Android devices on Tailscale. Phones that other people share with you are left out. macOS asks once whether TailOps may find devices on the local network.
 - **Show QR Code** pairs a new phone: on the phone, open Developer options → Wireless debugging → Pair device with QR code. Each phone needs this once. The code is random, lasts five minutes, and is never logged.
@@ -152,9 +152,9 @@ A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) besid
 - A **starred** phone connects by itself when the page opens, and after each tailnet refresh: at launch, on wake, when the network changes, and hourly. That pass lasts about ten seconds. A phone you disconnect by hand stays disconnected until you connect it again or TailOps restarts.
 - **Details** has the log and **Choose ADB…**.
 
-TailOps looks for phones only while the page is open. A phone on Tailscale does not say which port it uses, so connecting there first tries its last address and then scans that one phone's debugging ports; the automatic pass tries only the last address. The first time the page opens with nothing attached, it restarts the ADB server once. It never does that while a device is attached.
+TailOps looks for phones only while the page is open and during the short pass for starred phones. A phone on Tailscale does not say which port it uses, so connecting there first tries its last address and then scans that one phone's debugging ports; the automatic pass tries only the last address. The first time the page opens with nothing attached, it restarts the ADB server once. It never does that while a device is attached.
 
-[Connect Android](https://github.com/StoneHub/connect-android) can run at the same time, and phones paired there need no new pairing. The stars are separate, so star a phone in one of the two. If Connect Android opens with nothing attached, it restarts the shared ADB server too, which can interrupt a pairing in TailOps; retry with a new code.
+This page replaces the retired [Connect Android](https://github.com/StoneHub/connect-android) Mac app. Phones paired there need no new pairing, but its stars do not carry over. Quit and remove that app if you still have it: when it opens with nothing attached it restarts the shared ADB server, which can interrupt a pairing in TailOps.
 
 ## Android tools for scripts and coding agents
 
@@ -176,13 +176,13 @@ claude mcp add --scope user connect-android -- /Applications/TailOps.app/Content
 | --- | --- |
 | `status` | The same report as `--status`. |
 | `connect` | Reuses a device that already answers; otherwise tries paired phones that advertise on the network, starred ones first, then opens the Phones page and waits up to `timeout_seconds` (120 by default, at most 330). `open_window: false` skips the page. Accepts an `endpoint` (`host:port` from the phone's Wireless debugging screen). |
-| `adb` | Runs one adb command against the device and returns its output. Refuses `kill-server`, `pair`, `disconnect`, `tcpip`, `usb`, `reconnect`, and an interactive `shell`. |
+| `adb` | Runs one adb command against the device and returns its output. Refuses `kill-server`, `pair`, `disconnect`, `tcpip`, `usb`, `reconnect`, and an interactive `shell`. Name the device in `serial`; other selectors in `args` are refused. |
 | `install` | Installs or updates an APK from a path on the Mac. |
 | `screenshot` | Returns the screen as an image. On a phone with two displays it captures the one that is on. |
 
 `TailOps --result-file /absolute/path.json` opens the Phones page for a script and exits. TailOps writes `pending` to that file, then `ready` with the `device` and `serial`, `failed` with a `message`, or `cancelled` when the page closes. The file is readable only by you. The page uses the ADB server that TailOps was started with, so a caller with another `ADB_SERVER_SOCKET` gets `failed`.
 
-With one usable device, the tools need no `serial`. Every command has a time limit, and none of them restarts the ADB server. The tools keep the names and inputs they had in [Connect Android](https://github.com/StoneHub/connect-android), so an agent set up for it only needs the new path.
+With one usable device, the tools need no `serial`. Every command has a time limit. The tools never restart the ADB server themselves, but when `connect` opens the Phones page with nothing attached, that page may restart it once. The tools keep the names and inputs they had in [Connect Android](https://github.com/StoneHub/connect-android), so an agent set up for it only needs the new path.
 
 ## Validation gates
 
@@ -214,7 +214,7 @@ The script bumps the app and widget versions and the build number, runs `npm tes
 
 To try the current checkout before a release, run `scripts/release.py --install-build`. It builds and signs the tree as it is, with the version it already has, and installs that into `/Applications`. It changes no version, tag, or release, and it runs no tests.
 
-Settings → General → **Check for Updates** asks GitHub for the newest release on demand. **Update** downloads it, requires the same signing team as the running app, refuses a quarantined download instead of clearing the flag, and swaps the app after it quits, restoring the previous copy if the new one fails its signature check. If your account can't replace the app, it says so before downloading; if the swap still fails, the last good copy reopens. If that copy could not be put back, it stays where it is and the log says where. The log is at `~/Library/Application Support/TailOpsMac/update.log`.
+Settings → General → **Check for Updates** asks GitHub for the newest release on demand. **Update** downloads it, requires the same signing team as the running app, refuses a quarantined download instead of clearing the flag, checks the new app's signature again, and swaps the app after it quits. If your account can't replace the app, it says so before downloading; if the swap still fails, the previous copy goes back and reopens. The previous copy is deleted only after the installed app opens, and the log says where a kept one is. The log is at `~/Library/Application Support/TailOpsMac/update.log`.
 
 ## Current follow-up work
 

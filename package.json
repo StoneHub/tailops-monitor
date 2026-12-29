@@ -8,8 +8,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "npm run test:linux",
+    "test": "npm run test:linux && npm run test:release",
     "test:linux": "npm --prefix platforms/linux/tailopsd test",
+    "test:release": "python3 scripts/release_test.py",
     "pack:linux": "npm --prefix platforms/linux/tailopsd run pack:linux"
   },
   "keywords": [

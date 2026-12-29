@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,26 +103,32 @@ def build_app(identity, version):
     return app
 
 
-def install_app(app, scratch):
-    """Swap the installed app for `app`, keeping the previous copy in `scratch` until the new one checks out."""
+def install_app(app):
+    """Swap the installed app for `app`, keeping the previous copy until the new one opens or the old one is back."""
     # The host app is a login item without a Dock icon; quit it so the bundle can be replaced.
     subprocess.run(['osascript', '-e', 'quit app id "dev.tailops.monitor"'], capture_output=True)
     # Only the app itself: `TailOps --mcp` processes belong to coding agents and end with them.
     subprocess.run(['pkill', '-f', f'^{INSTALL_PATH}/Contents/MacOS/TailOps$'], capture_output=True)
-    previous = scratch / 'TailOps-previous.app'
+    # Not a TemporaryDirectory: that would delete the only good copy when the install and the restore both fail.
+    backup = Path(tempfile.mkdtemp(prefix='tailops-previous-'))
+    previous = backup / 'TailOps.app'
     if INSTALL_PATH.exists():
         run(['mv', str(INSTALL_PATH), str(previous)])
     try:
         run(['ditto', str(app), str(INSTALL_PATH)])
         run(['codesign', '--verify', '--deep', '--strict', str(INSTALL_PATH)], quiet=True)
-    except SystemExit:
+    except BaseException:
         if previous.exists():
             subprocess.run(['rm', '-rf', str(INSTALL_PATH)])
-            run(['mv', str(previous), str(INSTALL_PATH)])
+            if INSTALL_PATH.exists() or subprocess.run(['mv', str(previous), str(INSTALL_PATH)]).returncode != 0:
+                raise SystemExit(f'The install failed and the previous app could not be put back. It is kept at {previous}.')
+        shutil.rmtree(backup)
         raise
     # Restart the widget extension too; otherwise WidgetKit can keep running the previous unlinked binary.
     subprocess.run(['pkill', '-x', 'TailOpsWidget'], capture_output=True)
-    run(['open', str(INSTALL_PATH)])
+    if subprocess.run(['open', str(INSTALL_PATH)]).returncode != 0:
+        raise SystemExit(f'{INSTALL_PATH} did not open. The previous app is kept at {previous}.')
+    shutil.rmtree(backup)
     info = plistlib.loads((INSTALL_PATH / 'Contents/Info.plist').read_bytes())
     step(f'Installed TailOps {info["CFBundleShortVersionString"]} (build {info["CFBundleVersion"]}) at {INSTALL_PATH} and launched it')
 
@@ -151,7 +158,7 @@ def install_release(tag):
             raise SystemExit(f'{asset} contains version {built}, expected {version}.')
         step(f'Verified {asset}: checksum, signature, team {OWNER_TEAM}, version {version}')
 
-        install_app(app, scratch)
+        install_app(app)
 
 
 if options.install_only:
@@ -159,9 +166,7 @@ if options.install_only:
     sys.exit(0)
 
 if options.install_build:
-    built_app = build_app(signing_identity(), plistlib.loads(app_plist.read_bytes())['CFBundleShortVersionString'])
-    with tempfile.TemporaryDirectory(prefix='tailops-install-') as scratch:
-        install_app(built_app, Path(scratch))
+    install_app(build_app(signing_identity(), plistlib.loads(app_plist.read_bytes())['CFBundleShortVersionString']))
     sys.exit(0)
 
 # a. Preconditions: releases come only from a clean, pushed main with the owner's signing identity.

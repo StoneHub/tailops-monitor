@@ -43,13 +43,35 @@ final class TailOpsAppUpdaterTests: XCTestCase {
         XCTAssertEqual(try lines("opened"), [target.path])
     }
 
-    func testThePreviousAppReturnsWhenTheNewOneFailsItsSignatureCheck() throws {
+    func testAnAppThatFailsItsSignatureCheckNeverMoves() throws {
         try stub("codesign", "exit 1")
+        try stub("mv", #"echo "$1" >> "$ROOT/moved"; exec /bin/mv "$@""#)
+
+        XCTAssertEqual(try runSwap(), 0)
+
+        XCTAssertEqual(try version(of: target), "old")
+        XCTAssertEqual(try lines("moved"), [])
+        XCTAssertEqual(try lines("opened"), [target.path])
+    }
+
+    func testThePreviousAppIsKeptWhenTheNewOneDoesNotOpen() throws {
+        try stub("open", #"echo "$1" >> "$ROOT/opened"; exit 1"#)
+
+        XCTAssertEqual(try runSwap(), 1)
+
+        XCTAssertEqual(try version(of: target), "new")
+        XCTAssertEqual(try version(of: previous), "old")
+    }
+
+    func testThePreviousAppReturnsWhenTheNewOneCannotMoveIn() throws {
+        // The move stops halfway and leaves part of the new app behind.
+        try stub("mv", #"case "$1" in */staging/TailOps.app) mkdir "$2"; exit 1;; esac; exec /bin/mv "$@""#)
 
         XCTAssertEqual(try runSwap(), 0)
 
         XCTAssertEqual(try version(of: target), "old")
         XCTAssertEqual(try lines("opened"), [target.path])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
     }
 
     func testThePreviousAppReturnsWhenTheNewOneIsMissing() throws {
@@ -72,9 +94,8 @@ final class TailOpsAppUpdaterTests: XCTestCase {
         XCTAssertEqual(try lines("opened"), [previous.path])
     }
 
-    func testThePreviousAppIsKeptWhenTheRejectedOneIsStuck() throws {
-        try stub("codesign", "exit 1")
-        try stub("mv", #"case "$2" in *.rejected) exit 1;; esac; exec /bin/mv "$@""#)
+    func testThePreviousAppIsKeptWhenPartOfTheNewOneIsStuck() throws {
+        try stub("mv", #"case "$1 $2" in */staging/TailOps.app\ *) mkdir "$2"; exit 1;; *.partial) exit 1;; esac; exec /bin/mv "$@""#)
 
         XCTAssertEqual(try runSwap(), 1)
 
