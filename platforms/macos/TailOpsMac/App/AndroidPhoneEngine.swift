@@ -379,8 +379,8 @@ final class AndroidPhoneEngine: ObservableObject {
         }
     }
 
-    /// Connects to `endpoint` and checks who answers. The wrong phone is let go again, but only
-    /// when this attempt attached it.
+    /// Connects to `endpoint` and checks who answers. The wrong phone, or a port where nothing speaks
+    /// ADB, is let go again, but only when this attempt attached it.
     private func attach(_ endpoint: String, expecting serial: String?) async throws -> VerifiedPhone? {
         try Task.checkCancellation()
         let before = try? ADB.deviceRows(await adb(["devices", "-l"], timeout: 5))
@@ -389,11 +389,15 @@ final class AndroidPhoneEngine: ObservableObject {
         let transportID = after.first { $0.serial == endpoint && $0.state == "device" }?.transportID
         let identity = try? await identity(of: endpoint, transportID: transportID)
         try Task.checkCancellation()
-        guard let identity else { return nil }
-        guard let serial, identity.hardwareSerial != serial else {
-            return VerifiedPhone(identity: identity, transportID: transportID)
+        if let identity {
+            guard let serial, identity.hardwareSerial != serial else {
+                return VerifiedPhone(identity: identity, transportID: transportID)
+            }
+            record("Rejected \(endpoint): another phone answered there.")
+        } else if after.first(where: { $0.serial == endpoint })?.state != "offline" {
+            // Such as a phone that still asks its owner to allow this Mac.
+            return nil
         }
-        record("Rejected \(endpoint): another phone answered there.")
         if let before, !before.contains(where: { $0.serial == endpoint }),
            !answer.lowercased().contains("already connected") {
             _ = try? await adb(["disconnect", endpoint], timeout: 5)

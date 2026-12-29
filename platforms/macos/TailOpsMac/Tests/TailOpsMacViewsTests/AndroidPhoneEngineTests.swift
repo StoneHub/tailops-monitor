@@ -219,6 +219,27 @@ final class AndroidPhoneEngineTests: XCTestCase {
         }
     }
 
+    func testPortThatDoesNotSpeakADBLeavesNothingBehind() async throws {
+        for (state, isLetGo) in [("offline", true), ("unauthorized", false)] {
+            try fake.write("", to: "attached")
+            let attached = fake.path("attached").path
+            try fake.answer("""
+            'devices -l') cat '\(attached)';;
+            'kill-server'|'start-server') ;;
+            'mdns services') echo 'adb-FOLD222-xyz _adb-tls-connect._tcp 192.0.2.42:38222';;
+            'connect '*) echo "$2 \(state)" > '\(attached)'; echo "connected to $2";;
+            'disconnect '*) : > '\(attached)';;
+            """)
+            let engine = makeEngine()
+            engine.open()
+            try await wait("the phone") { engine.availablePhones.count == 1 && engine.refreshCount == 1 }
+            engine.connect("FOLD222")
+            try await wait("the failure") { engine.phones.first?.errorMessage != nil }
+            XCTAssertEqual(fake.calls.contains("disconnect 192.0.2.42:38222"), isLetGo, state)
+            engine.close()
+        }
+    }
+
     func testRejectionLeavesAConnectionThatWasThereBefore() async throws {
         try fake.answer("""
         'devices -l') echo '192.0.2.42:38222 device transport_id:30';;
