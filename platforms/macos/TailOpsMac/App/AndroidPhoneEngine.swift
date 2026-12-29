@@ -70,6 +70,12 @@ final class AndroidPhoneEngine: ObservableObject {
     private var errors: [String: String] = [:]
     private var loggedReasons: [String: String] = [:]
 
+    /// Whether the TailOps phone app may switch wireless debugging, per physical phone: its USB and
+    /// wireless rows share one answer. A phone in `checkedControls` is not asked again.
+    private var controls: [String: AndroidPhone.Controls] = [:]
+    private var checkedControls: Set<String> = []
+    private var controlsTasks: [String: Task<Void, Never>] = [:]
+
     /// Starred phones still to connect in this run, and until when.
     private var pendingStars: Set<String> = []
     private var starDeadline = Date.distantPast
@@ -120,6 +126,8 @@ final class AndroidPhoneEngine: ObservableObject {
     func refresh() {
         guard mode == .page else { return }
         guard !adbPath.isEmpty, problem == nil else { return retry() }
+        // The phone app may have been installed, removed, or allowed elsewhere meanwhile.
+        checkedControls = []
         let run = generation
         Task {
             guard generation == run else { return }
@@ -183,6 +191,10 @@ final class AndroidPhoneEngine: ObservableObject {
         cancelPairing()
         phoneTasks.values.forEach { $0.cancel() }
         phoneTasks = [:]
+        controlsTasks.values.forEach { $0.cancel() }
+        controlsTasks = [:]
+        controls = [:]
+        checkedControls = []
         browser?.stop()
         browser = nil
         isPreparing = false
@@ -367,8 +379,8 @@ final class AndroidPhoneEngine: ObservableObject {
         }
     }
 
-    /// Connects to `endpoint` and checks who answers. The wrong phone is let go again, but only
-    /// when this attempt attached it.
+    /// Connects to `endpoint` and checks who answers. The wrong phone, or a port where nothing speaks
+    /// ADB, is let go again, but only when this attempt attached it.
     private func attach(_ endpoint: String, expecting serial: String?) async throws -> VerifiedPhone? {
         try Task.checkCancellation()
         let before = try? ADB.deviceRows(await adb(["devices", "-l"], timeout: 5))
@@ -377,11 +389,15 @@ final class AndroidPhoneEngine: ObservableObject {
         let transportID = after.first { $0.serial == endpoint && $0.state == "device" }?.transportID
         let identity = try? await identity(of: endpoint, transportID: transportID)
         try Task.checkCancellation()
-        guard let identity else { return nil }
-        guard let serial, identity.hardwareSerial != serial else {
-            return VerifiedPhone(identity: identity, transportID: transportID)
+        if let identity {
+            guard let serial, identity.hardwareSerial != serial else {
+                return VerifiedPhone(identity: identity, transportID: transportID)
+            }
+            record("Rejected \(endpoint): another phone answered there.")
+        } else if after.first(where: { $0.serial == endpoint })?.state != "offline" {
+            // Such as a phone that still asks its owner to allow this Mac.
+            return nil
         }
-        record("Rejected \(endpoint): another phone answered there.")
         if let before, !before.contains(where: { $0.serial == endpoint }),
            !answer.lowercased().contains("already connected") {
             _ = try? await adb(["disconnect", endpoint], timeout: 5)
@@ -492,6 +508,93 @@ final class AndroidPhoneEngine: ObservableObject {
             throw ADB.Failure(message: "ADB kept this connection attached.")
         }
         record("Disconnected \(phone.displayName).")
+    }
+
+    // MARK: Phone controls
+
+    /// Lets the TailOps phone app switch wireless debugging, in every build of it on the phone.
+    func allowPhoneControls(_ id: String) {
+        guard let phone = phones.first(where: { $0.id == id }), phone.isConnected, !phone.isBusy,
+              phone.controls == .notAllowed || phone.controls == .failed
+        else { return }
+        controls[phone.physicalID] = .allowing
+        rebuild()
+        updateControls(of: phone) { [self] in
+            do {
+                // Asked again, because the transport id means another phone after a server restart.
+                guard let serial = phone.adbSerial,
+                      try await identity(of: serial, transportID: phone.transportID).hardwareSerial == phone.hardwareSerial
+                else { throw ADB.Failure(message: "Another phone answered.") }
+                for (package, isAllowed) in try await phoneApps(on: phone) where !isAllowed {
+                    _ = try await askShell(phone, ["pm", "grant", package, TailOpsPhoneApp.permission])
+                }
+                let answer = try await readControls(of: phone)
+                record("Phone controls on \(phone.displayName): \(answer == .allowed ? "allowed" : "the phone did not accept the permission").")
+                return answer == .notAllowed ? .failed : answer
+            } catch let error where !(error is CancellationError) {
+                record("Could not allow phone controls on \(phone.displayName): \(error.localizedDescription)")
+                return .failed
+            }
+        }
+    }
+
+    /// Asks each connected phone once whether its TailOps app is there and allowed.
+    private func checkControls() {
+        guard mode == .page else { return }
+        let connected = phones.filter(\.isConnected)
+        let ids = Set(connected.map(\.physicalID))
+        for (id, task) in controlsTasks where !ids.contains(id) {
+            task.cancel()
+            controlsTasks[id] = nil
+        }
+        controls = controls.filter { ids.contains($0.key) }
+        checkedControls.formIntersection(ids)
+        for phone in connected where !checkedControls.contains(phone.physicalID) && controlsTasks[phone.physicalID] == nil {
+            updateControls(of: phone) { [self] in try? await readControls(of: phone) }
+        }
+    }
+
+    /// Runs one question or change at a time per physical phone. No answer keeps the last one, and
+    /// the next look around asks again.
+    private func updateControls(of phone: AndroidPhone, _ work: @escaping @MainActor () async throws -> AndroidPhone.Controls?) {
+        let id = phone.physicalID
+        checkedControls.insert(id)
+        controlsTasks[id]?.cancel()
+        controlsTasks[id] = Task {
+            let answer = try? await work()
+            // Whoever cancelled this has already replaced or removed it.
+            guard !Task.isCancelled else { return }
+            controlsTasks[id] = nil
+            if let answer { controls[id] = answer } else { checkedControls.remove(id) }
+            rebuild()
+        }
+    }
+
+    private func readControls(of phone: AndroidPhone) async throws -> AndroidPhone.Controls {
+        let apps = try await phoneApps(on: phone)
+        guard !apps.isEmpty else { return .noApp }
+        return apps.allSatisfy(\.isAllowed) ? .allowed : .notAllowed
+    }
+
+    /// The TailOps builds on the phone that ask for the permission, and whether each has it.
+    private func phoneApps(on phone: AndroidPhone) async throws -> [(package: String, isAllowed: Bool)] {
+        let listed = try await askShell(phone, ["pm", "list", "packages", TailOpsPhoneApp.package])
+        var apps: [(package: String, isAllowed: Bool)] = []
+        for package in TailOpsPhoneApp.installed(in: listed) {
+            let dump = try await askShell(phone, ["dumpsys", "package", package])
+            if let isAllowed = TailOpsPhoneApp.isAllowed(in: dump) {
+                apps.append((package, isAllowed))
+            } else {
+                let note = "\(package) on \(phone.displayName) is too old for phone controls. Update it on the phone."
+                if !log.contains(note) { record(note) }
+            }
+        }
+        return apps
+    }
+
+    private func askShell(_ phone: AndroidPhone, _ command: [String]) async throws -> String {
+        guard let serial = phone.adbSerial else { throw ADB.Failure(message: "The phone is not connected.") }
+        return try await adb(ADB.target(serial, transportID: phone.transportID) + ["shell"] + command, timeout: 10)
     }
 
     // MARK: Pairing by QR code
@@ -675,9 +778,11 @@ final class AndroidPhoneEngine: ObservableObject {
             guard generation == run else { return }
             rows = ADB.deviceRows(listed)
             // The same serial on a new transport can be another phone.
+            let known = verified.count
             verified = verified.filter { serial, phone in
                 rows.contains { $0.serial == serial && $0.state == "device" && $0.transportID == phone.transportID }
             }
+            if verified.count != known { checkedControls = [] }
             var reasons: [String: String] = [:]
             for row in rows {
                 if row.state != "device" {
@@ -701,6 +806,7 @@ final class AndroidPhoneEngine: ObservableObject {
         }
         rebuild()
         connectPendingStars()
+        checkControls()
         refreshCount += 1
     }
 
@@ -812,6 +918,9 @@ final class AndroidPhoneEngine: ObservableObject {
             busy: busy,
             errors: errors
         )
+        for index in phones.indices where phones[index].isConnected {
+            phones[index].controls = controls[phones[index].physicalID] ?? .unknown
+        }
     }
 
     private func record(_ message: String) {

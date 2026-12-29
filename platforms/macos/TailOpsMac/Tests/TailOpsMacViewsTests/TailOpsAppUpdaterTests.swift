@@ -65,10 +65,22 @@ final class TailOpsAppUpdaterTests: XCTestCase {
         // The first move, which sets the installed app aside, works; every later one fails.
         try stub("mv", #"[ -e "$ROOT/moved" ] && exit 1; touch "$ROOT/moved"; exec /bin/mv "$@""#)
 
-        XCTAssertEqual(try runSwap(), 0)
+        XCTAssertEqual(try runSwap(), 1)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
         XCTAssertEqual(try version(of: previous), "old")
+        XCTAssertEqual(try lines("opened"), [previous.path])
+    }
+
+    func testThePreviousAppIsKeptWhenTheRejectedOneIsStuck() throws {
+        try stub("codesign", "exit 1")
+        try stub("mv", #"case "$2" in *.rejected) exit 1;; esac; exec /bin/mv "$@""#)
+
+        XCTAssertEqual(try runSwap(), 1)
+
+        XCTAssertEqual(try version(of: previous), "old")
+        XCTAssertEqual(try lines("opened"), [previous.path])
+        XCTAssertTrue(try lines("update.log").contains { $0.contains("kept at \(previous.path)") })
     }
 
     func testAnAppThatCannotBeReplacedIsRefusedBeforeTheDownload() throws {

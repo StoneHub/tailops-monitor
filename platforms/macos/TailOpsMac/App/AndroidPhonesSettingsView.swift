@@ -220,6 +220,14 @@ private struct AndroidPhoneRow: View {
     let engine: AndroidPhoneEngine
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row
+            controls
+                .padding(.leading, 44)
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7)
@@ -264,6 +272,38 @@ private struct AndroidPhoneRow: View {
         }
     }
 
+    /// The permission of the TailOps phone app, only for a phone whose app asks for it.
+    @ViewBuilder
+    private var controls: some View {
+        switch phone.controls {
+        case .notAllowed, .failed:
+            Button {
+                engine.allowPhoneControls(phone.id)
+            } label: {
+                Label(
+                    phone.controls == .failed ? "Retry Allow Phone Controls" : "Allow Phone Controls",
+                    systemImage: "checkmark.seal"
+                )
+            }
+            .controlSize(.small)
+            .disabled(phone.isBusy)
+            .help("Let the TailOps app on this phone turn wireless debugging on and off")
+        case .allowing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Allowing phone controls…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .allowed:
+            Label("Phone controls allowed", systemImage: "checkmark.seal.fill")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.green)
+        case .unknown, .noApp:
+            EmptyView()
+        }
+    }
+
     @ViewBuilder
     private var action: some View {
         if phone.isBusy {
@@ -294,24 +334,32 @@ private struct WindowPresence: NSViewRepresentable {
 
     static func dismantleNSView(_ view: Probe, coordinator: ()) {
         view.visibility = nil
-        view.report(false)
+        Task { view.settle(false) }
     }
 
     final class Probe: NSView {
         var changed: (@MainActor (Bool) -> Void)?
         var visibility: NSKeyValueObservation?
+        private var isShown = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            visibility = window?.observe(\.isVisible) { [weak self] window, _ in
-                MainActor.assumeIsolated { self?.report(window.isVisible) }
+            visibility = window?.observe(\.isVisible) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.look() }
             }
-            report(window?.isVisible == true)
+            look()
         }
 
         /// Later, because SwiftUI may still be updating the view that this changes.
-        func report(_ isVisible: Bool) {
-            Task { changed?(isVisible) }
+        private func look() {
+            Task { settle(window?.isVisible == true) }
+        }
+
+        /// Reports changes only. A page whose window has yet to appear has not gone away.
+        func settle(_ isVisible: Bool) {
+            guard isVisible != isShown else { return }
+            isShown = isVisible
+            changed?(isVisible)
         }
     }
 }

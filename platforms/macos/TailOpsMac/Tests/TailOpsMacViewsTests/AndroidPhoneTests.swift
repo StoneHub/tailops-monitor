@@ -157,4 +157,18 @@ final class AndroidPhoneTests: XCTestCase {
         let found = await ADB.openPorts(host: "127.0.0.1", ports: (port - 100)...(port < 65_435 ? port + 100 : port))
         XCTAssertTrue(found.contains(port))
     }
+
+    // MARK: The TailOps phone app
+
+    func testPhoneAppPackagesMatchExactly() {
+        XCTAssertEqual(TailOpsPhoneApp.installed(in: "package:dev.tailops.companion.dev\r\npackage:dev.tailops.companion\n"),
+                       ["dev.tailops.companion", "dev.tailops.companion.dev"])
+        XCTAssertEqual(TailOpsPhoneApp.installed(in: "package:dev.tailops.companion.debug\n"), [])
+    }
+
+    func testPhoneAppPermission() {
+        XCTAssertEqual(TailOpsPhoneApp.isAllowed(in: "  android.permission.WRITE_SECURE_SETTINGS: granted=true\n"), true)
+        XCTAssertEqual(TailOpsPhoneApp.isAllowed(in: "  android.permission.WRITE_SECURE_SETTINGS: granted=false\n"), false)
+        XCTAssertNil(TailOpsPhoneApp.isAllowed(in: "  android.permission.INTERNET: granted=true\n"), "Too old to ask for it")
+    }
 }

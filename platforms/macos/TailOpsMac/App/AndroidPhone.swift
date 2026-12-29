@@ -19,6 +19,11 @@ struct AndroidPhone: Identifiable, Equatable, Sendable {
         case connected, connecting, disconnecting, available, unauthorized, offline
     }
 
+    /// Whether the TailOps phone app may switch wireless debugging. Android lets only adb allow it.
+    enum Controls: Equatable, Sendable {
+        case unknown, noApp, notAllowed, allowing, allowed, failed
+    }
+
     /// Who answered a shell command on a connection.
     struct Identity: Equatable, Sendable {
         let displayName: String
@@ -43,6 +48,7 @@ struct AndroidPhone: Identifiable, Equatable, Sendable {
     var isKnown: Bool
     var autoConnect: Bool
     var errorMessage: String?
+    var controls = Controls.unknown
 
     /// The same for every row of one physical phone, once it has said who it is.
     var physicalID: String { hardwareSerial ?? id }
@@ -413,5 +419,23 @@ extension AndroidPhone {
             if lhs.isKnown != rhs.isKnown { return lhs.isKnown }
             return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
         }
+    }
+}
+
+/// The TailOps app on the phone, in its released and its development build.
+enum TailOpsPhoneApp {
+    static let package = "dev.tailops.companion"
+    static let permission = "android.permission.WRITE_SECURE_SETTINGS"
+
+    /// Both builds can be installed side by side. `pm list packages` also matches longer names.
+    static func installed(in packageList: String) -> [String] {
+        let listed = packageList.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        return [package, package + ".dev"].filter { listed.contains("package:" + $0) }
+    }
+
+    /// nil when this build is too old to ask for the permission; adb cannot grant it then.
+    static func isAllowed(in packageDump: String) -> Bool? {
+        guard packageDump.contains(permission) else { return nil }
+        return packageDump.contains("\(permission): granted=true")
     }
 }
