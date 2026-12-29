@@ -42,6 +42,10 @@ struct TailOpsCompanionSettingsView: View {
         .onAppear {
             model.refreshLiveState()
         }
+        .task { await model.refreshNotificationPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.refreshNotificationPermission() }
+        }
     }
 
     private var receiverCard: some View {
@@ -62,13 +66,26 @@ struct TailOpsCompanionSettingsView: View {
             )
 
             Toggle(
-                "Copy notifications",
+                "Notify me when a code is ready to paste",
                 isOn: Binding(
                     get: { model.configuration.copyNotificationsEnabled },
                     set: { model.setCopyNotificationsEnabled($0) }
                 )
             )
             .disabled(!model.configuration.isEnabled)
+
+            if model.configuration.isEnabled, model.configuration.copyNotificationsEnabled, model.notificationsBlocked {
+                HStack {
+                    Label("macOS is blocking TailOps notifications.", systemImage: "bell.slash.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Open Notification Settings") {
+                        model.openNotificationSettings()
+                    }
+                    .controlSize(.small)
+                }
+            }
         }
         .padding(16)
         .tailOpsGlassPanel(tint: .blue)
