@@ -64,6 +64,7 @@ final class TailOpsHostDetailsWindowController {
 final class TailOpsHostDetailsModel: NSObject, ObservableObject {
     @Published private(set) var hostID: String
     @Published private(set) var host: TailnetHost?
+    @Published private(set) var actionConfiguration: TailnetActionConfiguration = TailnetActionConfiguration()
     @Published private(set) var snapshotGeneratedAt: Date?
     @Published private(set) var isRefreshing = false
     @Published private(set) var copiedBadgeText: String?
@@ -71,15 +72,18 @@ final class TailOpsHostDetailsModel: NSObject, ObservableObject {
     var refreshHandler: (@MainActor () async -> Void)?
 
     private let tailnetStore: any TailnetStateStoring
+    private let settingsStore: any TailOpsSettingsStoring
     private var copyFeedbackTask: Task<Void, Never>?
 
     init(
         hostID: String = "",
         tailnetStore: any TailnetStateStoring = SharedSnapshotStore(),
+        settingsStore: any TailOpsSettingsStoring = SharedSnapshotStore(),
         refreshHandler: (@MainActor () async -> Void)? = nil
     ) {
         self.hostID = hostID
         self.tailnetStore = tailnetStore
+        self.settingsStore = settingsStore
         self.refreshHandler = refreshHandler
         super.init()
         reloadFromStore()
@@ -115,6 +119,7 @@ final class TailOpsHostDetailsModel: NSObject, ObservableObject {
     }
 
     func reloadFromStore() {
+        actionConfiguration = (try? settingsStore.loadActionConfiguration()) ?? TailnetActionConfiguration()
         guard let snapshot = try? tailnetStore.load() else {
             host = nil
             snapshotGeneratedAt = nil
@@ -140,7 +145,7 @@ final class TailOpsHostDetailsModel: NSObject, ObservableObject {
 
     var sshTarget: String? {
         guard let host else { return nil }
-        let actions = HostActionCatalog().actions(for: host)
+        let actions = HostActionCatalog(configuration: actionConfiguration).actions(for: host)
         return actions.first(where: { $0.kind == .ssh })?.value
     }
 

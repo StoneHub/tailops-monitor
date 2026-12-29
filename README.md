@@ -72,10 +72,10 @@ Every host gets default actions based on its operating system:
 
 | Device | Default actions |
 | --- | --- |
-| macOS | SSH, Screen Sharing (`vnc://`), Copy IP |
-| Linux and BSD | SSH, Copy IP |
+| macOS | Screen Sharing (`vnc://`), Copy IP |
+| Linux and BSD | SSH (peers only), Copy IP |
 | Windows | Files (`smb://`), Copy IP |
-| iOS and Android | Copy IP |
+| iOS, Android, and unknown OS | Copy IP |
 
 Custom actions come first and replace a default that opens the same URL. TailOps supports three custom action kinds:
 

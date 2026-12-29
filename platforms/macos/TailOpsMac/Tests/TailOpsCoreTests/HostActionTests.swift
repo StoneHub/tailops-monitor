@@ -52,25 +52,26 @@ final class HostActionTests: XCTestCase {
     }
 
     func testDefaultsFollowTheDeviceOperatingSystem() {
-        func defaults(_ operatingSystem: String?) -> [String] {
-            HostActionCatalog().actions(for: host(id: "h", name: "h", operatingSystem: operatingSystem)).map(\.title)
+        func defaults(_ operatingSystem: String?, role: TailnetHost.Role = .peer) -> [String] {
+            HostActionCatalog().actions(for: host(id: "h", name: "h", role: role, operatingSystem: operatingSystem)).map(\.title)
         }
 
-        XCTAssertEqual(defaults("macOS"), ["SSH", "Screen", "Copy IP"])
+        XCTAssertEqual(defaults("macOS"), ["Screen", "Copy IP"])
         XCTAssertEqual(defaults("linux"), ["SSH", "Copy IP"])
+        XCTAssertEqual(defaults("linux", role: .thisDevice), ["Copy IP"])
         XCTAssertEqual(defaults("freebsd"), ["SSH", "Copy IP"])
         XCTAssertEqual(defaults("windows"), ["Files", "Copy IP"])
         XCTAssertEqual(defaults("iOS"), ["Copy IP"])
         XCTAssertEqual(defaults("android"), ["Copy IP"])
-        XCTAssertEqual(defaults(nil), ["SSH", "Copy IP"])
+        XCTAssertEqual(defaults(nil), ["Copy IP"])
     }
 
     func testScreenSharingAndFileSharingOpenSystemURLs() {
         let mac = HostActionCatalog().actions(for: host(id: "m", name: "studio", operatingSystem: "macOS"))
         let windows = HostActionCatalog().actions(for: host(id: "w", name: "stonebook", operatingSystem: "windows"))
 
-        XCTAssertEqual(mac[1].kind, .screenSharing)
-        XCTAssertEqual(mac[1].url, URL(string: "vnc://studio.tailnet.ts.net"))
+        XCTAssertEqual(mac[0].kind, .screenSharing)
+        XCTAssertEqual(mac[0].url, URL(string: "vnc://studio.tailnet.ts.net"))
         XCTAssertEqual(windows[0].kind, .fileSharing)
         XCTAssertEqual(windows[0].url, URL(string: "smb://stonebook.tailnet.ts.net"))
     }
@@ -85,7 +86,22 @@ final class HostActionTests: XCTestCase {
         let actions = HostActionCatalog(configuration: configuration)
             .actions(for: host(id: "m", name: "studio", operatingSystem: "macOS"))
 
-        XCTAssertEqual(actions.map(\.title), ["Studio", "SSH", "Copy IP"])
+        XCTAssertEqual(actions.map(\.title), ["Studio", "Copy IP"])
+    }
+
+    func testConfiguredSSHRemainsAvailableOnMacOS() {
+        let configuration = TailnetActionConfiguration(hostActions: [
+            TailnetHostActionConfiguration(hostID: "studio", actions: [
+                TailnetQuickAction(emoji: "🖥", title: "SSH", kind: .ssh, target: "monroe@studio.tailnet.ts.net"),
+            ]),
+        ])
+
+        let actions = HostActionCatalog(configuration: configuration)
+            .actions(for: host(id: "m", name: "studio", operatingSystem: "macOS"))
+
+        XCTAssertEqual(actions.map(\.title), ["SSH", "Screen", "Copy IP"])
+        XCTAssertEqual(actions[0].kind, .ssh)
+        XCTAssertEqual(actions[0].value, "monroe@studio.tailnet.ts.net")
     }
 
     func testConfiguredURLOpensWithTheMatchingActionKind() {
@@ -172,6 +188,7 @@ final class HostActionTests: XCTestCase {
     private func host(
         id: String,
         name: String,
+        role: TailnetHost.Role = .peer,
         operatingSystem: String? = "linux",
         magicDNSName: String? = nil,
         services: [TailnetService] = []
@@ -179,7 +196,7 @@ final class HostActionTests: XCTestCase {
         TailnetHost(
             id: id,
             name: name,
-            role: .peer,
+            role: role,
             status: .online,
             operatingSystem: operatingSystem,
             primaryAddress: "100.64.0.2",
