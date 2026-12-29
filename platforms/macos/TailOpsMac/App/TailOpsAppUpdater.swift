@@ -199,6 +199,8 @@ final class TailOpsAppUpdater: ObservableObject {
             note "could not move the new app into place; restoring the previous app"
             [ -e "$previous" ] && mv "$previous" "$target"
         fi
+        # Restart the widget extension so WidgetKit loads the replaced bundle instead of the unlinked one.
+        /usr/bin/pkill -x TailOpsWidget 2>/dev/null && note "stopped stale TailOpsWidget extension" || true
         open "$target" && note "launched $target"
         [ -e "$previous" ] && rm -rf "$previous" && note "removed the previous app"
         """

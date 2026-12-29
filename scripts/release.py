@@ -116,6 +116,8 @@ def install_release(tag):
                 subprocess.run(['rm', '-rf', str(INSTALL_PATH)])
                 run(['mv', str(previous), str(INSTALL_PATH)])
             raise
+        # Restart the widget extension too; otherwise WidgetKit can keep running the previous unlinked binary.
+        subprocess.run(['pkill', '-x', 'TailOpsWidget'], capture_output=True)
         run(['open', str(INSTALL_PATH)])
         step(f'Installed TailOps {version} at {INSTALL_PATH} and launched it')
 
