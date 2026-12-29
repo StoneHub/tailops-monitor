@@ -105,11 +105,68 @@ final class AndroidAgentBridgeTests: XCTestCase {
         let failed = await tool("adb", ["args": ["shell", "false"]])
         XCTAssertTrue(failed.isError)
 
-        for arguments in [["kill-server"], ["pair"], ["disconnect"], ["tcpip"], ["usb"], ["reconnect"], ["-s", "x", "kill-server"], ["shell"]] {
+        for arguments in [["kill-server"], ["pair"], ["disconnect"], ["tcpip"], ["usb"], ["reconnect"], ["-s", "x", "kill-server"], ["wait-for-device", "disconnect"], ["shell"]] {
             let refused = await tool("adb", ["args": arguments])
             XCTAssertTrue(refused.isError, "\(arguments) must be refused")
         }
         XCTAssertFalse(adb.calls.contains { $0.contains("pair") || $0.contains("disconnect") })
+    }
+
+    /// Two phones answer. Nothing in `args` may send a command to another one than `serial` names.
+    func testADBNeverRunsOnAnotherPhoneThanTheOneNamed() async throws {
+        try answerWithTwoPhones(serials: ["ONE", "TWO"])
+        let conflicts = [["-s", "R5TWO"], ["-sR5TWO"], ["-t", "2"], ["-t2"], ["-d"], ["-e"], ["--one-device", "R5TWO"],
+                         ["-H", "other"], ["-Hother"], ["-P", "5038"], ["-L", "tcp:5038"], ["-s", "R5ONE", "-s", "R5TWO"], ["-s"]]
+        for selector in conflicts {
+            let refused = await tool("adb", ["args": selector + ["shell", "input", "tap"], "serial": "R5ONE"])
+            XCTAssertTrue(refused.isError, "\(selector) must be refused")
+        }
+        for selector in [["-t", "2"], ["-d"], ["-sR5TWO"], ["-s", "model:Two"]] {
+            let refused = await tool("adb", ["args": selector + ["shell", "input", "tap"]])
+            XCTAssertTrue(refused.isError, "\(selector) must be refused")
+        }
+        let gone = await tool("adb", ["args": ["shell", "input", "tap"], "serial": "R5GONE"])
+        XCTAssertTrue(gone.isError && gone.text.contains("R5ONE"), "An unlisted serial gets the list")
+        XCTAssertFalse(adb.calls.contains { $0.contains("input tap") })
+
+        for arguments in [["args": ["shell", "input", "tap"], "serial": "R5TWO"],
+                          ["args": ["-s", "R5TWO", "shell", "input", "tap"]],
+                          ["args": ["-s", "R5TWO", "shell", "input", "tap"], "serial": "R5TWO"]] as [[String: Any]] {
+            adb.forgetCalls()
+            let ran = await tool("adb", arguments)
+            XCTAssertFalse(ran.isError)
+            XCTAssertEqual(adb.calls.filter { $0.contains("input tap") }, ["-s R5TWO shell input tap"])
+        }
+    }
+
+    func testPhonesThatHideTheirSerialAreNeverTakenForOne() async throws {
+        for hidden in ["unknown", "", "0123456789ABCDEF", "00000000"] {
+            try answerWithTwoPhones(serials: [hidden, hidden])
+            let shot = await tool("adb", ["args": ["shell", "input", "tap"]])
+            XCTAssertTrue(shot.isError && shot.text.contains("Pass serial"), hidden)
+            XCTAssertFalse(adb.calls.contains { $0.contains("input tap") })
+        }
+    }
+
+    func testTwoEmulatorsAreNeverTakenForOne() async throws {
+        try adb.answer("""
+        'devices -l') printf 'emulator-5554 device\\nemulator-5556 device\\n';;
+        *' get-state') echo device;;
+        *' ro.product.model') echo Emulator;;
+        *' ro.serialno') echo EMULATOR36X6X11X0;;
+        *'shell input tap') ;;
+        """)
+        let tap = await tool("adb", ["args": ["shell", "input", "tap"]])
+        XCTAssertTrue(tap.isError && tap.text.contains("Pass serial"))
+    }
+
+    func testARestartingPhoneCanBeWaitedFor() async throws {
+        try adb.answer("""
+        'devices -l') ;;
+        '-s R5ONE wait-for-device') ;;
+        """)
+        let waited = await tool("adb", ["args": ["wait-for-device"], "serial": "R5ONE"])
+        XCTAssertFalse(waited.isError)
     }
 
     func testInstallNeedsAnAbsolutePath() async throws {
@@ -215,6 +272,17 @@ final class AndroidAgentBridgeTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func answerWithTwoPhones(serials: [String]) throws {
+        try adb.answer("""
+        'devices -l') printf 'R5ONE device usb:1-1 model:One transport_id:1\\nR5TWO device usb:1-2 model:Two transport_id:2\\n';;
+        '-s R5'*' get-state') echo device;;
+        '-s R5'*' shell getprop ro.product.model') echo SamePhone;;
+        '-s R5ONE shell getprop ro.serialno') echo '\(serials[0])';;
+        '-s R5TWO shell getprop ro.serialno') echo '\(serials[1])';;
+        *'shell input tap') ;;
+        """)
+    }
 
     private func answerWithNoPhones() throws {
         try adb.answer("""

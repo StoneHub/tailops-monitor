@@ -86,7 +86,14 @@ struct AndroidAgentBridge {
     }
 
     func target(_ serial: String?) async throws -> String {
-        if let serial, !serial.isEmpty { return serial }
+        if let serial, !serial.isEmpty {
+            // `adb -s` also takes patterns such as `model:…`, so only a listed serial counts.
+            let listed = ADB.deviceRows(try await run(["devices", "-l"], timeout: 10).text).map(\.serial)
+            guard listed.contains(serial) else {
+                throw Failure(message: "\(serial) is not connected. " + (listed.isEmpty ? "Call connect first." : "Connected: " + listed.joined(separator: ", ")))
+            }
+            return serial
+        }
         let devices = try await status().devices
         let usable = devices.filter(\.usable)
         if usable.count == 1 { return usable[0].serial }
@@ -98,9 +105,9 @@ struct AndroidAgentBridge {
         var hardware = Set<String>()
         for device in usable {
             var id = device.serial
-            if let output = try? await run(["-s", device.serial, "shell", "getprop", "ro.serialno"], timeout: 5), output.status == 0 {
-                let reported = output.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !reported.isEmpty { id = reported }
+            // Emulators of one kind all report the same serial number.
+            if !ADB.isEmulator(device.serial), let output = try? await run(["-s", device.serial, "shell", "getprop", "ro.serialno"], timeout: 5), output.status == 0 {
+                id = ADB.hardwareSerial(reported: output.text) ?? id
             }
             hardware.insert(id)
         }
@@ -220,23 +227,35 @@ struct AndroidAgentBridge {
     }
 
     func adb(_ arguments: [String], serial: String?, timeout: TimeInterval) async throws -> Output {
-        var index = 0
-        var addressed = false
-        while index < arguments.count, arguments[index].hasPrefix("-") {
-            if ["-s", "-t", "-d", "-e"].contains(arguments[index]) { addressed = true }
-            index += ["-s", "-t", "-H", "-P", "-L"].contains(arguments[index]) ? 2 : 1
+        // adb obeys the last selector it is given, so one `-s` may only repeat `serial` or stand in for it.
+        var serial = serial.flatMap { $0.isEmpty ? nil : $0 }
+        var arguments = arguments[...]
+        if arguments.first == "-s" {
+            let named = arguments.dropFirst().first
+            guard serial == nil || serial == named else {
+                throw Failure(message: "args names another device than serial. Pass the device in serial only.")
+            }
+            serial = named
+            arguments = arguments.dropFirst(2)
         }
-        guard index < arguments.count else { throw Failure(message: "args needs an adb command, for example [\"shell\", \"getprop\"].") }
-        let command = arguments[index]
-        if Self.blockedCommands.contains(command) {
-            throw Failure(message: "adb \(command) is not available here: it would drop connections other tools rely on, or needs a pairing code.")
+        guard let command = arguments.first else { throw Failure(message: "args needs an adb command, for example [\"shell\", \"getprop\"].") }
+        guard !command.hasPrefix("-") else {
+            throw Failure(message: "adb \(command) is not available here. Pass the device in serial, and start args with the command.")
         }
-        if command == "shell", index == arguments.count - 1 {
+        // adb runs a command that follows `wait-for-…`, so that one is checked.
+        let action = arguments.first { !$0.hasPrefix("wait-for-") } ?? command
+        if Self.blockedCommands.contains(action) {
+            throw Failure(message: "adb \(action) is not available here: it would drop connections other tools rely on, or needs a pairing code.")
+        }
+        if command == "shell", arguments.count == 1 {
             throw Failure(message: "An interactive shell cannot run here. Pass the command, for example [\"shell\", \"ls\", \"/sdcard\"].")
         }
-        var full = arguments
-        if !addressed, !Self.serverCommands.contains(command) { full = ["-s", try await target(serial)] + arguments }
-        return try await run(full, timeout: timeout)
+        if Self.serverCommands.contains(command) { return try await run(Array(arguments), timeout: timeout) }
+        // A device that is restarting is not listed, and waiting for it is the point.
+        if let serial, command.hasPrefix("wait-for-"), arguments.count == 1 {
+            return try await run(["-s", serial, command], timeout: timeout)
+        }
+        return try await run(["-s", try await target(serial)] + arguments, timeout: timeout)
     }
 
     func install(path: String, serial: String?) async throws -> String {
@@ -317,7 +336,7 @@ struct AndroidAgentBridge {
                 "timeout_seconds": ["type": "integer", "description": "How long to wait for the Phones page. Default 120, at most 330."],
                 "open_window": ["type": "boolean", "description": "Open the TailOps Phones page if nothing else works. Default true."]]),
             tool("adb", "Run one adb command against the connected device and return its output. kill-server, pair, disconnect, tcpip, usb and reconnect are refused.", [
-                "args": ["type": "array", "items": ["type": "string"], "description": "Arguments after adb, for example [\"shell\", \"pm\", \"list\", \"packages\"]."],
+                "args": ["type": "array", "items": ["type": "string"], "description": "Arguments after adb, for example [\"shell\", \"pm\", \"list\", \"packages\"]. Name the device in serial, not here."],
                 "serial": serial,
                 "timeout_seconds": ["type": "integer", "description": "Default 30, at most 300."]], required: ["args"]),
             tool("install", "Install or update an APK on the connected device.", [

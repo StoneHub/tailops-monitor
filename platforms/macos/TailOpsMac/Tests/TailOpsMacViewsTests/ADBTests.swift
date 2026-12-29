@@ -42,6 +42,7 @@ final class ADBTests: XCTestCase {
         XCTAssertEqual(ADB.hardwareSerial(ofService: "adb-TESTSERIAL2-gHiJkL"), "TESTSERIAL2")
         XCTAssertEqual(ADB.hardwareSerial(ofService: "adb-TESTSERIAL2-gHiJkL._adb-tls-connect._tcp"), "TESTSERIAL2")
         XCTAssertNil(ADB.hardwareSerial(ofService: "studio-abc"))
+        XCTAssertNil(ADB.hardwareSerial(ofService: "adb-unknown-gHiJkL"), "Every phone that hides its serial says this")
         XCTAssertEqual(ADB.host(ofEndpoint: "[fe80::1]:38222"), "[fe80::1]")
     }
 

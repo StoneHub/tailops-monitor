@@ -187,40 +187,40 @@ final class TailOpsAppUpdater: ObservableObject {
     }
 
     /// Replaces the app at $5 with the one at $2 once process $1 exits. Whatever fails, it opens a good
-    /// app, and it deletes the previous one only when the new one passed its check.
+    /// app, and it deletes the previous one only when the installed one has opened.
     nonisolated static let swapScript = """
         #!/bin/sh
         pid="$1"; new="$2"; previous="$3"; log="$4"; target="$5"
         note() { echo "$(date '+%Y-%m-%dT%H:%M:%S') swap: $1" >> "$log"; }
         while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
         note "app pid $pid exited"
-        if [ -e "$target" ]; then
-            mv "$target" "$previous" || { note "could not move the current app aside; reopening it"; open "$target"; exit 1; }
-            note "moved current app to $previous"
-        fi
-        kept=""
-        if mv "$new" "$target" && codesign --verify --deep --strict "$target" 2>>"$log"; then
-            note "installed new app at $target"
+        # Checked before anything moves, so a bad app never takes the place of a good one.
+        if ! codesign --verify --deep --strict "$new" 2>>"$log"; then
+            note "the new app failed the signature check; keeping the current app"
         else
-            note "could not install the new app, or it failed the signature check; restoring the previous app"
-            # Whatever is there now goes first: mv would put the previous app inside it.
-            [ -e "$target" ] && mv "$target" "$previous.rejected"
-            if [ ! -e "$target" ] && mv "$previous" "$target"; then
-                note "restored the previous app"
+            if [ -e "$target" ]; then
+                mv "$target" "$previous" || { note "could not move the current app aside; reopening it"; open "$target"; exit 1; }
+                note "moved current app to $previous"
+            fi
+            if mv "$new" "$target"; then
+                note "installed new app at $target"
             else
-                kept="$previous"
-                note "could not restore the previous app; it is kept at $kept"
+                note "could not move the new app into place; restoring the previous app"
+                # A move that stopped halfway goes first: mv would put the previous app inside it.
+                [ -e "$target" ] && mv "$target" "$previous.partial"
+                if [ -e "$target" ] || ! mv "$previous" "$target"; then
+                    # The staging folder now holds the only good copy.
+                    note "could not restore the previous app; it is kept at $previous"
+                    open "$previous"
+                    exit 1
+                fi
             fi
         fi
         # Restart the widget extension so WidgetKit loads the replaced bundle instead of the unlinked one.
         pkill -x TailOpsWidget 2>/dev/null && note "stopped stale TailOpsWidget extension"
-        # The staging folder holds the zip, this script, the previous app and any rejected one.
-        # It stays when it has the only good app.
-        if [ -n "$kept" ]; then
-            open "$kept" && note "launched $kept"
-            exit 1
-        fi
-        open "$target" && note "launched $target"
+        # The staging folder holds the zip, this script and the previous app, which goes only once the installed one has opened.
+        open "$target" || { note "could not open $target; keeping $(dirname "$new")"; exit 1; }
+        note "launched $target"
         rm -rf "$(dirname "$new")" && note "removed the staging folder"
         """
 
