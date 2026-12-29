@@ -83,6 +83,30 @@ public enum TailOpsFixSignal {
     public static let url = URL(string: "tailops://fix")!
 }
 
+/// An agent's or script's wish to have a phone connected, saved before it opens `tailops://phones`.
+/// The link alone only shows the page, so a web page that opens it cannot make TailOps write a file.
+public struct TailOpsPhonesRequest: Codable, Equatable, Sendable {
+    /// Where the app reports `pending`, then `ready`, `failed`, or `cancelled`.
+    public let resultPath: String
+    /// The caller's `ADB_SERVER_SOCKET`. An app that uses another ADB server cannot help it.
+    public let adbServer: String?
+    public let requestedAt: Date
+
+    public init(resultPath: String, adbServer: String?, requestedAt: Date = Date()) {
+        self.resultPath = resultPath
+        self.adbServer = adbServer
+        self.requestedAt = requestedAt
+    }
+
+    public func isFresh(at date: Date = Date()) -> Bool {
+        abs(date.timeIntervalSince(requestedAt)) < 60
+    }
+}
+
+public enum TailOpsPhonesSignal {
+    public static let url = URL(string: "tailops://phones")!
+}
+
 public enum TailOpsHostDetailsSignal {
     public static let host = "host"
 

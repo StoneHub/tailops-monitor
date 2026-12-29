@@ -1,5 +1,7 @@
 import Foundation
 import ImageIO
+import TailOpsCore
+import TailOpsShared
 
 /// Android tools for scripts and coding agents, run from the TailOps executable without a window.
 ///
@@ -37,12 +39,14 @@ struct AndroidAgentBridge {
     var defaults: UserDefaults = .standard
     /// Finds debugging services on the local network; replaced in tests.
     var discover: () async -> [ADB.Service] = { await ADBBonjourBrowser.browse() }
+    /// Opens the Phones page of the TailOps app, which reports to the file; replaced in tests.
+    var openPhonesPage: (URL) throws -> Void = { try Self.openInstalledPhonesPage(resultFile: $0) }
 
     // MARK: ADB
 
     func adbPath() throws -> String {
         guard let path = ADB.resolve(explicit: adbOverride, defaults: defaults) else {
-            throw Failure(message: "ADB was not found. Install Android SDK Platform-Tools.")
+            throw Failure(message: "ADB was not found. Install Android SDK Platform-Tools, or choose its adb executable in TailOps Settings → Phones.")
         }
         return path
     }
@@ -106,7 +110,7 @@ struct AndroidAgentBridge {
 
     // MARK: Tools
 
-    func connect(endpoint: String?) async throws -> Device {
+    func connect(endpoint: String?, timeout: TimeInterval, openWindow: Bool) async throws -> Device {
         func usable(_ serial: String? = nil) async throws -> Device? {
             try await status().devices.first { $0.usable && (serial == nil || $0.serial == serial) }
         }
@@ -140,7 +144,59 @@ struct AndroidAgentBridge {
         }
         // The phone is advertising, yet the ADB server cannot open a socket to it.
         if blocked { throw Failure(message: Self.blockedServer) }
-        throw Failure(message: "No usable Android device, and none paired earlier is advertising on this network.")
+        guard openWindow else {
+            throw Failure(message: "No usable Android device, and none paired earlier is advertising on this network.")
+        }
+        return try await connectThroughPhonesPage(timeout: timeout)
+    }
+
+    private func connectThroughPhonesPage(timeout: TimeInterval) async throws -> Device {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appending(path: "tailops-result-" + UUID().uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: folder) }
+        let result = folder.appending(path: "result.json")
+        try openPhonesPage(result)
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            try await Task.sleep(for: .milliseconds(300))
+            guard let data = try? Data(contentsOf: result),
+                  let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { continue }
+            switch value["state"] as? String {
+            case "ready":
+                guard let serial = value["serial"] as? String else { continue }
+                return Device(serial: serial, state: "device", transport: ADB.transport(of: serial),
+                              usable: true, model: value["device"] as? String, reason: nil)
+            case "failed":
+                throw Failure(message: value["message"] as? String ?? "TailOps could not connect.")
+            case "cancelled":
+                throw Failure(message: "The TailOps Phones page was closed before a phone connected.")
+            default:
+                continue
+            }
+        }
+        throw Failure(message: "No phone connected within \(Int(timeout)) seconds. The TailOps Phones page may still be open: show its QR code, scan it from Developer options → Wireless debugging → Pair device with QR code, then call status.")
+    }
+
+    /// Hands the wish to the app, which is usually running already.
+    static func openInstalledPhonesPage(resultFile: URL) throws {
+        let bundle = Bundle.main.bundleURL
+        guard bundle.pathExtension == "app" else {
+            throw Failure(message: "The Phones page is only available from the installed TailOps app.")
+        }
+        try SharedSnapshotStore().savePhonesRequest(TailOpsPhonesRequest(
+            resultPath: resultFile.path,
+            adbServer: ProcessInfo.processInfo.environment["ADB_SERVER_SOCKET"]
+        ))
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-a", bundle.path, TailOpsPhonesSignal.url.absoluteString]
+        open.standardOutput = FileHandle.nullDevice
+        open.standardError = FileHandle.nullDevice
+        try open.run()
+        open.waitUntilExit()
+        guard open.terminationStatus == 0 else { throw Failure(message: "Could not open TailOps.") }
     }
 
     private func prioritizeServices(
@@ -256,8 +312,10 @@ struct AndroidAgentBridge {
         let serial: [String: Any] = ["type": "string", "description": "Device serial from status. Optional when exactly one device is usable."]
         return [
             tool("status", "List the Android devices ADB knows on this Mac (Wi-Fi, USB, emulator), whether each answers a shell command, and why a listed device is not usable."),
-            tool("connect", "Make sure a device is connected and answering. Reuses any usable device, then tries advertised paired phones (starred and known first).", [
-                "endpoint": ["type": "string", "description": "host:port from the phone's Wireless debugging screen. Not the pairing port."]]),
+            tool("connect", "Make sure a device is connected and answering. Reuses any usable device, then tries advertised paired phones (starred and known first), then opens the TailOps Phones page for selection, Tailscale reconnect, or QR pairing.", [
+                "endpoint": ["type": "string", "description": "host:port from the phone's Wireless debugging screen. Not the pairing port."],
+                "timeout_seconds": ["type": "integer", "description": "How long to wait for the Phones page. Default 120, at most 330."],
+                "open_window": ["type": "boolean", "description": "Open the TailOps Phones page if nothing else works. Default true."]]),
             tool("adb", "Run one adb command against the connected device and return its output. kill-server, pair, disconnect, tcpip, usb and reconnect are refused.", [
                 "args": ["type": "array", "items": ["type": "string"], "description": "Arguments after adb, for example [\"shell\", \"pm\", \"list\", \"packages\"]."],
                 "serial": serial,
@@ -291,7 +349,11 @@ struct AndroidAgentBridge {
             case "status":
                 return Self.text(Self.json(try await status()))
             case "connect":
-                let device = try await connect(endpoint: arguments["endpoint"] as? String)
+                let device = try await connect(
+                    endpoint: arguments["endpoint"] as? String,
+                    timeout: seconds(120, limit: 330),
+                    openWindow: arguments["open_window"] as? Bool ?? true
+                )
                 return Self.text(Self.json(device))
             case "adb":
                 guard let args = arguments["args"] as? [String], !args.isEmpty else { throw Failure(message: "args must be a non-empty array of strings.") }
@@ -361,10 +423,21 @@ struct AndroidAgentBridge {
         } catch { }
     }
 
-    /// Entry for `--status` and `--mcp`. Returns the process exit code.
+    /// Entry for `--status`, `--mcp`, and `--result-file`. Returns the process exit code.
     static func runCommandLine(_ arguments: [String]) async -> Int32 {
         let bridge = AndroidAgentBridge()
         if arguments.contains("--mcp") { await bridge.serve(); return 0 }
+        if let flag = arguments.firstIndex(of: "--result-file") {
+            let path = arguments.dropFirst(flag + 1).first ?? ""
+            do {
+                guard path.hasPrefix("/") else { throw Failure(message: "--result-file needs an absolute path.") }
+                try openInstalledPhonesPage(resultFile: URL(fileURLWithPath: path))
+                return 0
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                return 2
+            }
+        }
         do {
             let status = try await bridge.status()
             print(json(status))

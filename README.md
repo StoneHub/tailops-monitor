@@ -142,6 +142,19 @@ If Connect Android's phone app is installed too, both can switch wireless debugg
 
 A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair and grant it separately.
 
+## Android phones
+
+**Settings → Phones** connects Android phones to this Mac for wireless debugging. It appears when the Mac has `adb` (Android SDK Platform-Tools) or an Android device is on the tailnet. The details window of an Android host has a **Phones** button too.
+
+- **Connect** and **Disconnect** work per phone. The list holds phones on USB, phones that advertise wireless debugging on this network, and your own Android devices on Tailscale. Phones that other people share with you are left out. macOS asks once whether TailOps may find devices on the local network.
+- **Show QR Code** pairs a new phone: on the phone, open Developer options → Wireless debugging → Pair device with QR code. Each phone needs this once. The code is random, lasts five minutes, and is never logged.
+- A **starred** phone connects by itself when the page opens, and after each tailnet refresh: at launch, on wake, when the network changes, and hourly. That pass lasts about ten seconds. A phone you disconnect by hand stays disconnected until you connect it again or TailOps restarts.
+- **Details** has the log and **Choose ADB…**.
+
+TailOps looks for phones only while the page is open. A phone on Tailscale does not say which port it uses, so connecting there first tries its last address and then scans that one phone's debugging ports; the automatic pass tries only the last address. The first time the page opens with nothing attached, it restarts the ADB server once. It never does that while a device is attached.
+
+[Connect Android](https://github.com/StoneHub/connect-android) can run at the same time, and phones paired there need no new pairing. The stars are separate, so star a phone in one of the two. If Connect Android opens with nothing attached, it restarts the shared ADB server too, which can interrupt a pairing in TailOps; retry with a new code.
+
 ## Android tools for scripts and coding agents
 
 TailOps for Mac also answers for the Android devices connected to it over ADB (Wi-Fi, USB, and emulators). It uses the `adb` already on the Mac from Android SDK Platform-Tools, and does nothing with it until asked.
@@ -161,10 +174,12 @@ claude mcp add --scope user connect-android -- /Applications/TailOps.app/Content
 | Tool | What it does |
 | --- | --- |
 | `status` | The same report as `--status`. |
-| `connect` | Reuses a device that already answers; otherwise tries paired phones that advertise on the network. Accepts an `endpoint` (`host:port` from the phone's Wireless debugging screen). |
+| `connect` | Reuses a device that already answers; otherwise tries paired phones that advertise on the network, starred ones first, then opens the Phones page and waits up to `timeout_seconds` (120 by default, at most 330). `open_window: false` skips the page. Accepts an `endpoint` (`host:port` from the phone's Wireless debugging screen). |
 | `adb` | Runs one adb command against the device and returns its output. Refuses `kill-server`, `pair`, `disconnect`, `tcpip`, `usb`, `reconnect`, and an interactive `shell`. |
 | `install` | Installs or updates an APK from a path on the Mac. |
 | `screenshot` | Returns the screen as an image. On a phone with two displays it captures the one that is on. |
+
+`TailOps --result-file /absolute/path.json` opens the Phones page for a script and exits. TailOps writes `pending` to that file, then `ready` with the `device` and `serial`, `failed` with a `message`, or `cancelled` when the page closes. The file is readable only by you. The page uses the ADB server that TailOps was started with, so a caller with another `ADB_SERVER_SOCKET` gets `failed`.
 
 With one usable device, the tools need no `serial`. Every command has a time limit, and none of them restarts the ADB server. The tools keep the names and inputs they had in [Connect Android](https://github.com/StoneHub/connect-android), so an agent set up for it only needs the new path.
 

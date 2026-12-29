@@ -181,16 +181,34 @@ final class AndroidAgentBridgeTests: XCTestCase {
              .init(name: "adb-STAR123-abc", type: ADB.connectServiceType, endpoint: "192.168.1.9:40009", host: "192.168.1.9")]
         }
 
-        let device = try await bridge.connect(endpoint: nil)
+        let device = try await bridge.connect(endpoint: nil, timeout: 5, openWindow: false)
 
         XCTAssertEqual(device.serial, "192.168.1.9:40009")
         XCTAssertEqual(device.model, "StarPhone")
         XCTAssertEqual(adb.calls.filter { $0.hasPrefix("connect") }, ["connect 192.168.1.9:40009"])
     }
 
+    /// With no phone to reuse, the Phones page opens and its result becomes the answer.
+    func testConnectOpensThePhonesPageAndReturnsItsResult() async throws {
+        try answerWithNoPhones()
+        bridge.openPhonesPage = { try Data(#"{"version":1,"state":"ready","device":"Picked","serial":"192.168.1.4:40001"}"#.utf8).write(to: $0) }
+        let ready = await tool("connect", ["timeout_seconds": 5])
+        XCTAssertFalse(ready.isError)
+        XCTAssertTrue(ready.text.contains("192.168.1.4:40001") && ready.text.contains("Picked"))
+
+        bridge.openPhonesPage = { try Data(#"{"version":1,"state":"cancelled"}"#.utf8).write(to: $0) }
+        let cancelled = await tool("connect", ["timeout_seconds": 5])
+        XCTAssertTrue(cancelled.isError && cancelled.text.contains("was closed"))
+
+        bridge.openPhonesPage = { _ in }
+        let silent = await tool("connect", ["timeout_seconds": 1])
+        XCTAssertTrue(silent.isError && silent.text.contains("within 1 seconds"))
+    }
+
     func testWithoutAPhoneTheToolsSayToConnectFirst() async throws {
         try answerWithNoPhones()
-        let connect = await tool("connect")
+        bridge.openPhonesPage = { _ in XCTFail("open_window false must not open anything") }
+        let connect = await tool("connect", ["open_window": false])
         XCTAssertTrue(connect.isError)
         let command = await tool("adb", ["args": ["shell", "ls"]])
         XCTAssertTrue(command.text.contains("Call connect first"))

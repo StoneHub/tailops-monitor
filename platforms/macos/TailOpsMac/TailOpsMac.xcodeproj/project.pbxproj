@@ -17,6 +17,9 @@
 		A10000000000000000000018 /* App/TailOpsSettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* App/TailOpsSettingsWindowController.swift */; };
 		A10000000000000000000021 /* App/TailnetInterface.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000020 /* App/TailnetInterface.swift */; };
 		A10000000000000000000024 /* App/BoundedProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000023 /* App/BoundedProcessRunner.swift */; };
+		A10000000000000000000040 /* App/AndroidPhonesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000040 /* App/AndroidPhonesSettingsView.swift */; };
+		A10000000000000000000039 /* App/AndroidPhoneEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000039 /* App/AndroidPhoneEngine.swift */; };
+		A10000000000000000000038 /* App/AndroidPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000038 /* App/AndroidPhone.swift */; };
 		A10000000000000000000036 /* App/ADB.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000036 /* App/ADB.swift */; };
 		A10000000000000000000037 /* App/AndroidAgentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000037 /* App/AndroidAgentBridge.swift */; };
 		A10000000000000000000035 /* App/HostFixStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000035 /* App/HostFixStarter.swift */; };
@@ -72,6 +75,9 @@
 		A20000000000000000000018 /* App/TailOpsSettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/TailOpsSettingsWindowController.swift; sourceTree = "<group>"; };
 		A20000000000000000000020 /* App/TailnetInterface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/TailnetInterface.swift; sourceTree = "<group>"; };
 		A20000000000000000000023 /* App/BoundedProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/BoundedProcessRunner.swift; sourceTree = "<group>"; };
+		A20000000000000000000040 /* App/AndroidPhonesSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AndroidPhonesSettingsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000039 /* App/AndroidPhoneEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AndroidPhoneEngine.swift; sourceTree = "<group>"; };
+		A20000000000000000000038 /* App/AndroidPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AndroidPhone.swift; sourceTree = "<group>"; };
 		A20000000000000000000036 /* App/ADB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/ADB.swift; sourceTree = "<group>"; };
 		A20000000000000000000037 /* App/AndroidAgentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AndroidAgentBridge.swift; sourceTree = "<group>"; };
 		A20000000000000000000035 /* App/HostFixStarter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/HostFixStarter.swift; sourceTree = "<group>"; };
@@ -128,6 +134,9 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000023 /* App/BoundedProcessRunner.swift */,
+				A20000000000000000000040 /* App/AndroidPhonesSettingsView.swift */,
+				A20000000000000000000039 /* App/AndroidPhoneEngine.swift */,
+				A20000000000000000000038 /* App/AndroidPhone.swift */,
 				A20000000000000000000036 /* App/ADB.swift */,
 				A20000000000000000000037 /* App/AndroidAgentBridge.swift */,
 				A20000000000000000000035 /* App/HostFixStarter.swift */,
@@ -292,6 +301,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000024 /* App/BoundedProcessRunner.swift in Sources */,
+				A10000000000000000000040 /* App/AndroidPhonesSettingsView.swift in Sources */,
+				A10000000000000000000039 /* App/AndroidPhoneEngine.swift in Sources */,
+				A10000000000000000000038 /* App/AndroidPhone.swift in Sources */,
 				A10000000000000000000036 /* App/ADB.swift in Sources */,
 				A10000000000000000000037 /* App/AndroidAgentBridge.swift in Sources */,
 				A10000000000000000000035 /* App/HostFixStarter.swift in Sources */,
