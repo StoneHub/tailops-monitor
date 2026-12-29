@@ -142,6 +142,32 @@ If Connect Android's phone app is installed too, both can switch wireless debugg
 
 A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair and grant it separately.
 
+## Android tools for scripts and coding agents
+
+TailOps for Mac also answers for the Android devices connected to it over ADB (Wi-Fi, USB, and emulators). It uses the `adb` already on the Mac from Android SDK Platform-Tools, and does nothing with it until asked.
+
+```bash
+/Applications/TailOps.app/Contents/MacOS/TailOps --status
+```
+
+prints one JSON object and exits without opening a window. `ready` is true when at least one device answered a shell command. Each entry in `devices` has its `serial`, ADB `state`, `transport` (`wifi`, `usb`, or `emulator`), `usable`, and either the `model` or the `reason` it cannot be used. The exit status is `0` when ready, `1` when no device is usable, and `2` when ADB could not run.
+
+`--mcp` serves the same thing to a coding agent over stdin and stdout. The agent starts the process, and the process exits when the agent closes the pipe. Nothing listens on a port.
+
+```bash
+claude mcp add --scope user connect-android -- /Applications/TailOps.app/Contents/MacOS/TailOps --mcp
+```
+
+| Tool | What it does |
+| --- | --- |
+| `status` | The same report as `--status`. |
+| `connect` | Reuses a device that already answers; otherwise tries paired phones that advertise on the network. Accepts an `endpoint` (`host:port` from the phone's Wireless debugging screen). |
+| `adb` | Runs one adb command against the device and returns its output. Refuses `kill-server`, `pair`, `disconnect`, `tcpip`, `usb`, `reconnect`, and an interactive `shell`. |
+| `install` | Installs or updates an APK from a path on the Mac. |
+| `screenshot` | Returns the screen as an image. On a phone with two displays it captures the one that is on. |
+
+With one usable device, the tools need no `serial`. Every command has a time limit, and none of them restarts the ADB server. The tools keep the names and inputs they had in [Connect Android](https://github.com/StoneHub/connect-android), so an agent set up for it only needs the new path.
+
 ## Validation gates
 
 Run the focused source checks with:
