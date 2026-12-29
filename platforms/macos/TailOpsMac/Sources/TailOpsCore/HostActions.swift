@@ -174,18 +174,14 @@ public struct HostActionCatalog: Sendable {
         }
     }
 
-    /// Defaults follow what the device usually offers: Unix peers get SSH,
-    /// Macs get Screen Sharing, Windows gets file sharing, and this Mac,
-    /// unknown devices, and phones get no default SSH button they cannot use.
+    /// Defaults follow what the device usually offers: Macs get Screen Sharing,
+    /// Windows gets file sharing, and SSH is opt-in via Settings → Host Actions.
     private static func defaultActions(for host: TailnetHost) -> [HostAction] {
         var actions: [HostAction] = []
         let connectionName = host.magicDNSName ?? host.primaryAddress
         let family = DeviceFamily(operatingSystem: host.operatingSystem)
 
         if let connectionName {
-            if host.role != .thisDevice, family.offersSSH, let url = URL(string: "ssh://\(connectionName)") {
-                actions.append(HostAction(title: "SSH", kind: .ssh, url: url, value: connectionName))
-            }
             if family == .mac, let url = URL(string: "vnc://\(connectionName)") {
                 actions.append(HostAction(title: "Screen", kind: .screenSharing, url: url, value: nil))
             }
@@ -254,7 +250,8 @@ enum DeviceFamily: Equatable {
         }
     }
 
-    var offersSSH: Bool {
+    /// Whether diagnostic reports should include Unix shell inspect commands.
+    var supportsUnixShell: Bool {
         switch self {
         case .unix:
             return true

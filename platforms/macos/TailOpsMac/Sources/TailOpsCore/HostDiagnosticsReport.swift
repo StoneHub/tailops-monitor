@@ -161,7 +161,7 @@ public extension TailnetHost {
     }
 
     private func diagnosticInspectCommands() -> [String] {
-        guard DeviceFamily(operatingSystem: operatingSystem).offersSSH,
+        guard DeviceFamily(operatingSystem: operatingSystem).supportsUnixShell,
               let target = (magicDNSName ?? primaryAddress ?? name)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .nilIfEmpty

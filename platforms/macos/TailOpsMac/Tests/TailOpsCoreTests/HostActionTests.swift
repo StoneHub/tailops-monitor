@@ -3,7 +3,7 @@ import XCTest
 @testable import TailOpsCore
 
 final class HostActionTests: XCTestCase {
-    func testCatalogBuildsSSHDashboardAndCopyDefaults() {
+    func testCatalogBuildsDashboardAndCopyDefaultsWithoutDefaultSSH() {
         let host = host(
             id: "peer-1",
             name: "openclaw",
@@ -12,10 +12,9 @@ final class HostActionTests: XCTestCase {
 
         let actions = HostActionCatalog().actions(for: host)
 
-        XCTAssertEqual(actions.map(\.title), ["SSH", "OpenClaw", "Copy IP"])
-        XCTAssertEqual(actions[0].url, URL(string: "ssh://openclaw.tailnet.ts.net"))
-        XCTAssertEqual(actions[1].url, URL(string: "http://openclaw.tailnet.ts.net:8080"))
-        XCTAssertNil(actions[2].url)
+        XCTAssertEqual(actions.map(\.title), ["OpenClaw", "Copy IP"])
+        XCTAssertEqual(actions[0].url, URL(string: "http://openclaw.tailnet.ts.net:8080"))
+        XCTAssertNil(actions[1].url)
     }
 
     func testConfiguredActionsReplaceMatchingDefaults() {
@@ -47,8 +46,8 @@ final class HostActionTests: XCTestCase {
 
         let actions = HostActionCatalog(configuration: configuration).actions(for: host)
 
-        XCTAssertEqual(actions.map(\.title), ["Panel", "SSH", "Copy IP"])
-        XCTAssertEqual(actions.map(\.kind), [.dashboard, .ssh, .copyAddress])
+        XCTAssertEqual(actions.map(\.title), ["Panel", "Copy IP"])
+        XCTAssertEqual(actions.map(\.kind), [.dashboard, .copyAddress])
     }
 
     func testDefaultsFollowTheDeviceOperatingSystem() {
@@ -57,9 +56,9 @@ final class HostActionTests: XCTestCase {
         }
 
         XCTAssertEqual(defaults("macOS"), ["Screen", "Copy IP"])
-        XCTAssertEqual(defaults("linux"), ["SSH", "Copy IP"])
+        XCTAssertEqual(defaults("linux"), ["Copy IP"])
         XCTAssertEqual(defaults("linux", role: .thisDevice), ["Copy IP"])
-        XCTAssertEqual(defaults("freebsd"), ["SSH", "Copy IP"])
+        XCTAssertEqual(defaults("freebsd"), ["Copy IP"])
         XCTAssertEqual(defaults("windows"), ["Files", "Copy IP"])
         XCTAssertEqual(defaults("iOS"), ["Copy IP"])
         XCTAssertEqual(defaults("android"), ["Copy IP"])

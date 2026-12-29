@@ -29,7 +29,7 @@ final class TailOpsHostDetailsModelTests: XCTestCase {
         let model = TailOpsHostDetailsModel(hostID: "peer-fcfdev", tailnetStore: store, settingsStore: store)
 
         XCTAssertEqual(model.host?.name, "fcfdev")
-        XCTAssertEqual(model.sshTarget, "fcfdev.tailnet.ts.net")
+        XCTAssertNil(model.sshTarget)
         XCTAssertTrue(model.diagnosticDetailsText.contains("openclaw-gateway.service"))
 
         let healedHost = TailnetHost(
