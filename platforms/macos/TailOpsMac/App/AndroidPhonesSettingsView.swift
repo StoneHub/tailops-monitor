@@ -13,13 +13,6 @@ struct AndroidPhonesSettingsView: View {
         _showsDetails = State(initialValue: showsDetails)
     }
 
-    /// Whether this Mac has a use for the page: `adb` is installed, or an Android device is on the tailnet.
-    static var isUseful: Bool {
-        if ADB.resolve() != nil { return true }
-        let hosts = (try? SharedSnapshotStore().load())?.hosts ?? []
-        return hosts.contains { $0.operatingSystem?.lowercased() == "android" }
-    }
-
     var body: some View {
         ScrollView { content }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

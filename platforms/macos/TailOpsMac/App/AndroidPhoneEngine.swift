@@ -472,17 +472,16 @@ final class AndroidPhoneEngine: ObservableObject {
     }
 
     private func detach(_ phone: AndroidPhone, run: UUID) async throws {
-        // `host:port` may belong to another phone by now, so the transport id has to match.
-        let current = (try? ADB.deviceRows(await adb(["devices", "-l"], timeout: 5))) ?? rows
-        try Task.checkCancellation()
+        // `host:port` may belong to another phone by now, so the transport id has to match in a
+        // fresh list. Without that list nothing is disconnected.
+        let current = ADB.deviceRows(try await adb(["devices", "-l"], timeout: 5))
         func isStill(_ row: ADB.Row) -> Bool {
-            guard let expected = phone.wirelessTransportIDs[row.serial] ?? nil else { return true }
-            return row.transportID == expected
+            row.transportID == (phone.wirelessTransportIDs[row.serial] ?? nil)
         }
         let serials = phone.wirelessSerials.filter { serial in
-            guard let row = current.first(where: { $0.serial == serial }), !isStill(row) else { return true }
-            record("Left \(serial) alone: another phone uses it now.")
-            return false
+            guard let row = current.first(where: { $0.serial == serial }) else { return false }
+            if !isStill(row) { record("Left \(serial) alone: another phone uses it now.") }
+            return isStill(row)
         }
 
         record("Disconnecting \(phone.displayName) (\(serials.joined(separator: ", "))).")
@@ -494,12 +493,13 @@ final class AndroidPhoneEngine: ObservableObject {
         if let endpoint = phone.endpoint, !serials.contains(endpoint),
            serials.contains(where: { ADB.serviceName(ofSerial: $0) != nil }),
            let left = try? ADB.deviceRows(await adb(["devices", "-l"], timeout: 5)),
-           left.contains(where: { serials.contains($0.serial) }) {
+           left.contains(where: { serials.contains($0.serial) && isStill($0) }),
+           !left.contains(where: { $0.serial == endpoint }) {
             _ = try? await adb(["disconnect", endpoint], timeout: 8)
         }
         try Task.checkCancellation()
         guard generation == run else { return }
-        serials.forEach { verified[$0] = nil }
+        phone.wirelessSerials.forEach { verified[$0] = nil }
         busy[phone.id] = nil
 
         await refreshInventory(includeTailnet: false, run: run)
@@ -522,9 +522,9 @@ final class AndroidPhoneEngine: ObservableObject {
         updateControls(of: phone) { [self] in
             do {
                 // Asked again, because the transport id means another phone after a server restart.
-                guard let serial = phone.adbSerial,
-                      try await identity(of: serial, transportID: phone.transportID).hardwareSerial == phone.hardwareSerial
-                else { throw ADB.Failure(message: "Another phone answered.") }
+                guard let serial = phone.adbSerial, let expected = phone.hardwareSerial,
+                      try await identity(of: serial, transportID: phone.transportID).hardwareSerial == expected
+                else { throw ADB.Failure(message: "Another phone answered, or the phone does not tell its serial number.") }
                 for (package, isAllowed) in try await phoneApps(on: phone) where !isAllowed {
                     _ = try await askShell(phone, ["pm", "grant", package, TailOpsPhoneApp.permission])
                 }
@@ -631,7 +631,6 @@ final class AndroidPhoneEngine: ObservableObject {
         // The phone advertises this random name after the scan, so only the scanned phone is paired.
         let name = "studio-" + (try Self.randomHex(count: 8))
         let password = try Self.randomHex(count: 16)
-        let attachedBefore = Set(rows.filter { $0.state == "device" }.map(\.serial))
         qrPayload = "WIFI:T:ADB;S:\(name);P:\(password);;"
         pairingPhase = .scanning
         pairingStatus = "Waiting for the phone to scan…"
@@ -645,13 +644,6 @@ final class AndroidPhoneEngine: ObservableObject {
             }
             scanned = try await currentServices().first { $0.name == name && $0.type == ADB.pairingServiceType }
             if scanned != nil { break }
-            // A phone paired earlier may attach by itself meanwhile; that is what was wanted too.
-            let attached = try await attachedWirelessRows().filter { !attachedBefore.contains($0.serial) }
-            if attached.count == 1, let identity = try? await identity(of: attached[0].serial, transportID: attached[0].transportID) {
-                guard generation == run else { return }
-                adopt(attached[0], identity)
-                return await finishPairing(identity, serial: attached[0].serial, run: run)
-            }
             try await Task.sleep(for: .seconds(1))
         }
         guard let scanned, generation == run else { return }
@@ -839,7 +831,7 @@ final class AndroidPhoneEngine: ObservableObject {
         return AndroidPhone.Identity(
             displayName: name.flatMap(Self.deviceName) ?? model,
             model: model,
-            hardwareSerial: hardwareSerial.flatMap(Self.serialNumber)
+            hardwareSerial: hardwareSerial.flatMap(ADB.hardwareSerial(reported:))
         )
     }
 
@@ -847,10 +839,6 @@ final class AndroidPhoneEngine: ObservableObject {
         let isMissing = raw.isEmpty || raw.lowercased() == "null" || raw.contains("\n")
             || raw.hasPrefix("Error") || raw.contains("Exception")
         return isMissing ? nil : raw
-    }
-
-    private static func serialNumber(_ raw: String) -> String? {
-        raw.isEmpty || raw.contains(where: \.isWhitespace) || raw.lowercased() == "unknown" ? nil : raw
     }
 
     private func adb(_ arguments: [String], input: String? = nil, timeout: TimeInterval = 15) async throws -> String {

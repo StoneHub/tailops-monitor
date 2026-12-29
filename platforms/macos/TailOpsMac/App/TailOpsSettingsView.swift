@@ -17,7 +17,6 @@ struct TailOpsSettingsView: View {
     @State private var selectedSection: SettingsSection
     @State private var selectedHostID: EditableHostActions.ID?
     private let phones: AndroidPhoneEngine
-    private let showsPhones: Bool
 
     enum SettingsSection: String, CaseIterable, Identifiable {
         case general = "General"
@@ -45,14 +44,12 @@ struct TailOpsSettingsView: View {
         model: TailOpsActionSettingsModel = TailOpsActionSettingsModel(),
         preferencesModel: TailOpsPreferencesModel = TailOpsPreferencesModel(),
         initialSection: SettingsSection = .general,
-        phones: AndroidPhoneEngine = .shared,
-        showsPhones: Bool = AndroidPhonesSettingsView.isUseful
+        phones: AndroidPhoneEngine = .shared
     ) {
         _model = StateObject(wrappedValue: model)
         _preferencesModel = StateObject(wrappedValue: preferencesModel)
         _selectedSection = State(initialValue: initialSection)
         self.phones = phones
-        self.showsPhones = showsPhones
     }
 
     var body: some View {
@@ -84,11 +81,6 @@ struct TailOpsSettingsView: View {
         }
     }
 
-    /// Phones is left out on a Mac with no use for it, unless something opened it.
-    private var sections: [SettingsSection] {
-        SettingsSection.allCases.filter { $0 != .phones || showsPhones || selectedSection == .phones }
-    }
-
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
@@ -101,7 +93,7 @@ struct TailOpsSettingsView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
 
-            ForEach(sections) { section in
+            ForEach(SettingsSection.allCases) { section in
                 Button {
                     selectedSection = section
                 } label: {

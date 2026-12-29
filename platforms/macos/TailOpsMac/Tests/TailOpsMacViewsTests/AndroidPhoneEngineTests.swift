@@ -201,6 +201,36 @@ final class AndroidPhoneEngineTests: XCTestCase {
         XCTAssertEqual(engine.connectedPhones[0].transport, .usb)
     }
 
+    func testNothingIsDisconnectedWithoutAFreshList() async throws {
+        try fake.write("", to: "listing")
+        try fake.answer("""
+        'devices -l') test -e '\(fake.path("listing").path)' || exit 1; echo '192.0.2.88:40000 device transport_id:10';;
+        'mdns services'|disconnect*) ;;
+        """ + "\n" + phone("-t 10", serial: "SER1", model: "PhoneOne"))
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the phone") { engine.connectedPhones.count == 1 && !engine.isRefreshing }
+        try FileManager.default.removeItem(at: fake.path("listing"))
+        engine.disconnect(engine.connectedPhones[0].id)
+        try await wait("the failure") { engine.phones.first?.errorMessage != nil }
+        XCTAssertFalse(fake.calls.contains { $0.hasPrefix("disconnect") })
+    }
+
+    func testPhoneThatLeftAlreadyIsNotDisconnectedByAddress() async throws {
+        try fake.write("192.0.2.88:40000 device transport_id:10\n", to: "attached")
+        try fake.answer("""
+        'devices -l') cat '\(fake.path("attached").path)';;
+        'mdns services'|disconnect*) ;;
+        """ + "\n" + phone("-t 10", serial: "SER1", model: "PhoneOne"))
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the phone") { engine.connectedPhones.count == 1 && !engine.isRefreshing }
+        try fake.write("", to: "attached")
+        engine.disconnect(engine.connectedPhones[0].id)
+        try await wait("the empty list") { engine.connectedPhones.isEmpty }
+        XCTAssertFalse(fake.calls.contains { $0.hasPrefix("disconnect") })
+    }
+
     func testAnotherPhoneAtTheAddressIsRejected() async throws {
         for answered in ["WRONG999", ""] {
             try fake.answer("""
@@ -408,6 +438,30 @@ final class AndroidPhoneEngineTests: XCTestCase {
         XCTAssertEqual(engine.phones.first { $0.endpoint == "192.0.2.2:38222" }?.autoConnect, false)
     }
 
+    func testAnotherPhoneThatAttachesDoesNotCompleteThePairing() async throws {
+        try fake.write("", to: "attached")
+        let attached = fake.path("attached").path
+        try fake.answer("""
+        'devices -l') cat '\(attached)';;
+        'kill-server'|'start-server') ;;
+        'mdns services') echo 'studio-other _adb-tls-pairing._tcp 192.0.2.3:39999';;
+        """ + "\n" + phone("-s 192.0.2.10:35555", serial: "STAR111", model: "StarredPhone"))
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the first look") { engine.refreshCount == 1 && !engine.isRefreshing }
+        engine.startPairing()
+        try await wait("the QR code") { engine.qrPayload != nil }
+        // A starred phone comes back while the code is shown and nobody has scanned it.
+        try fake.write("192.0.2.10:35555 device\n", to: "attached")
+        try await refresh(engine)
+        let looks = fake.calls.filter { $0 == "mdns services" }.count
+        try await wait("two more looks for the scan") { self.fake.calls.filter { $0 == "mdns services" }.count >= looks + 2 }
+        XCTAssertEqual(engine.connectedPhones.count, 1)
+        XCTAssertEqual(engine.pairingPhase, .scanning)
+        XCTAssertNotNil(engine.qrPayload)
+        XCTAssertFalse(fake.calls.contains { $0.hasPrefix("pair") })
+    }
+
     // MARK: Phone controls
 
     /// One phone on USB and Wi-Fi. `apps` lists what is installed; the files `allowed-…` are grants.
@@ -495,6 +549,26 @@ final class AndroidPhoneEngineTests: XCTestCase {
         engine.allowPhoneControls(engine.connectedPhones[0].id)
         try await wait("the refusal") { engine.connectedPhones.first?.controls == .failed }
         XCTAssertTrue(grants.isEmpty)
+    }
+
+    func testPhoneThatHidesItsSerialIsNotGranted() async throws {
+        for hidden in ["", "unknown"] {
+            try fake.answer("""
+            'devices -l') echo '192.0.2.42:38222 device transport_id:2';;
+            'mdns services') ;;
+            *' shell pm list packages dev.tailops.companion') echo package:dev.tailops.companion;;
+            *' shell dumpsys package '*) echo ' android.permission.WRITE_SECURE_SETTINGS: granted=false';;
+            *' shell pm grant '*) ;;
+            """ + "\n" + phone("-t 2", serial: hidden, model: "Nameless"))
+            let engine = makeEngine()
+            engine.open()
+            try await wait("the answer") { engine.connectedPhones.first?.controls == .notAllowed }
+            XCTAssertNil(engine.connectedPhones[0].hardwareSerial)
+            engine.allowPhoneControls(engine.connectedPhones[0].id)
+            try await wait("the refusal") { engine.connectedPhones.first?.controls == .failed }
+            XCTAssertTrue(grants.isEmpty)
+            engine.close()
+        }
     }
 
     func testClosingThePageForgetsTheAnswer() async throws {

@@ -163,8 +163,17 @@ enum ADB {
         let base = serviceName(ofSerial: name) ?? name
         guard base.hasPrefix("adb-") else { return nil }
         let rest = base.dropFirst(4)
-        guard let lastDash = rest.lastIndex(of: "-"), lastDash != rest.startIndex else { return nil }
-        return String(rest[..<lastDash])
+        guard let lastDash = rest.lastIndex(of: "-") else { return nil }
+        return hardwareSerial(reported: String(rest[..<lastDash]))
+    }
+
+    /// nil for the placeholders that some phones report instead of a serial number: phones that
+    /// share one are not the same phone.
+    static func hardwareSerial(reported: String) -> String? {
+        let serial = reported.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isPlaceholder = Set(serial).count < 2 || serial.contains(where: \.isWhitespace)
+            || ["unknown", "null", "none", "0123456789abcdef"].contains(serial.lowercased())
+        return isPlaceholder ? nil : serial
     }
 
     static let unansweredReason = "ADB lists it as ready, but it did not answer a shell command within 5 seconds. Wake the phone and check it is still on this network or cable."
