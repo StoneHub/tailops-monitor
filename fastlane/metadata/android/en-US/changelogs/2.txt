@@ -1,0 +1,8 @@
+Wireless debugging, taken over from the Connect Android app:
+- Quick Settings tile to turn wireless debugging on or off
+- Stay connected (off by default) brings it back after Wi-Fi changes and restarts
+- Keep computer approvals from expiring after 7 unused days
+- The widget says ready only once the phone accepts connections
+- TailOps for Mac can grant the one-time permission
+
+Using Connect Android? Turn its Stay connected off, set up TailOps, then uninstall it.
