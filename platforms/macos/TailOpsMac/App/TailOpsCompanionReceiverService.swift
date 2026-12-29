@@ -545,12 +545,23 @@ final class TailOpsCompanionReceiverService: @unchecked Sendable {
         }
     }
 
+    static func notificationText(source: String, isTest: Bool) -> (title: String, body: String) {
+        (isTest ? "Test code ready to paste" : "Code ready to paste", "From \(source). Press ⌘V.")
+    }
+
+    /// True when macOS has notifications turned off for TailOps, so a copied code would arrive silently.
+    static let defaultNotificationsBlocked: @Sendable () async -> Bool = {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return false }
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+
     static let defaultNotifier: CodeFreeNotifier = { source, isTest in
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let post: @Sendable () -> Void = {
             let content = UNMutableNotificationContent()
-            content.title = isTest ? "Test code copied" : "Code copied to clipboard"
-            content.body = "From \(source)"
+            let text = notificationText(source: source, isTest: isTest)
+            content.title = text.title
+            content.body = text.body
             let request = UNNotificationRequest(
                 identifier: "tailops-companion-\(UUID().uuidString)",
                 content: content,
@@ -581,23 +592,27 @@ final class TailOpsCompanionSettingsModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var showsPairingQR = false
     @Published var didCopyPairingLink = false
+    @Published private(set) var notificationsBlocked = false
 
     private let store: any TailOpsCompanionStateStoring
     private let secretStore: any TailOpsCompanionSecretStoring
     private let tailnetStore: any TailnetStateStoring
     private let receiver: TailOpsCompanionReceiverService
+    private let checkNotificationsBlocked: @Sendable () async -> Bool
     private var observationTask: Task<Void, Never>?
 
     init(
         store: any TailOpsCompanionStateStoring = SharedSnapshotStore(),
         secretStore: any TailOpsCompanionSecretStoring = TailOpsCompanionSecretStore(),
         tailnetStore: any TailnetStateStoring = SharedSnapshotStore(),
-        receiver: TailOpsCompanionReceiverService = .shared
+        receiver: TailOpsCompanionReceiverService = .shared,
+        checkNotificationsBlocked: @escaping @Sendable () async -> Bool = TailOpsCompanionReceiverService.defaultNotificationsBlocked
     ) {
         self.store = store
         self.secretStore = secretStore
         self.tailnetStore = tailnetStore
         self.receiver = receiver
+        self.checkNotificationsBlocked = checkNotificationsBlocked
         self.configuration = (try? store.loadCompanionConfiguration()) ?? TailOpsCompanionConfiguration()
         self.listenerStatus = receiver.currentStatus()
         self.lastEvent = try? store.loadCompanionLastEvent()
@@ -617,6 +632,16 @@ final class TailOpsCompanionSettingsModel: ObservableObject {
     func refreshLiveState() {
         listenerStatus = receiver.currentStatus()
         lastEvent = try? store.loadCompanionLastEvent()
+    }
+
+    func refreshNotificationPermission() async {
+        notificationsBlocked = await checkNotificationsBlocked()
+    }
+
+    func openNotificationSettings() {
+        let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        guard let url = URL(string: "\(pane)?id=\(Bundle.main.bundleIdentifier ?? "dev.tailops.monitor")") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     func setEnabled(_ enabled: Bool) {

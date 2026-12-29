@@ -75,7 +75,7 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
             )
         )
         let recorder = CaptureBox()
-        let shouldSucceed = ClipboardToggle(succeed: false)
+        let shouldSucceed = TestToggle(succeed: false)
         let service = TailOpsCompanionReceiverService(
             store: store,
             secretStore: InMemoryCompanionSecretStore(secrets: [pairingID: secret]),
@@ -109,6 +109,37 @@ final class TailOpsCompanionReceiverTests: XCTestCase {
         let ack = try service.accept(req, now: now)
         XCTAssertTrue(ack.accepted)
         XCTAssertEqual(recorder.clipboardValues, ["482910"])
+    }
+
+    func testNotificationSaysTheCodeIsReadyToPasteWithoutShowingIt() {
+        let real = TailOpsCompanionReceiverService.notificationText(source: "Chase", isTest: false)
+        XCTAssertEqual(real.title, "Code ready to paste")
+        XCTAssertEqual(real.body, "From Chase. Press ⌘V.")
+        XCTAssertEqual(
+            TailOpsCompanionReceiverService.notificationText(source: "Chase", isTest: true).title,
+            "Test code ready to paste"
+        )
+    }
+
+    @MainActor
+    func testSettingsModelReportsWhenMacOSBlocksNotifications() async {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SharedSnapshotStore(baseURLs: [root])
+        let permission = TestToggle(succeed: false)
+        let model = TailOpsCompanionSettingsModel(
+            store: store,
+            secretStore: InMemoryCompanionSecretStore(secrets: [:]),
+            tailnetStore: store,
+            checkNotificationsBlocked: { !permission.isEnabled }
+        )
+
+        await model.refreshNotificationPermission()
+        XCTAssertTrue(model.notificationsBlocked)
+
+        permission.isEnabled = true
+        await model.refreshNotificationPermission()
+        XCTAssertFalse(model.notificationsBlocked)
     }
 
     func testThrowingReplayStorePreventsClipboardDelivery() throws {
@@ -341,7 +372,7 @@ private final class CaptureBox: @unchecked Sendable {
     var notifications: [(String, Bool)] = []
 }
 
-private final class ClipboardToggle: @unchecked Sendable {
+private final class TestToggle: @unchecked Sendable {
     private let lock = NSLock()
     private var enabled: Bool
 
