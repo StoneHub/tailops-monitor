@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import TailOpsCore
 import TailOpsShared
 import XCTest
@@ -385,6 +387,106 @@ final class AndroidPhoneEngineTests: XCTestCase {
         XCTAssertEqual(engine.phones.first { $0.endpoint == "192.0.2.2:38222" }?.autoConnect, false)
     }
 
+    // MARK: Phone controls
+
+    /// One phone on USB and Wi-Fi. `apps` lists what is installed; the files `allowed-…` are grants.
+    private func scriptControls(apps: [String], grant: String = "touch \"$folder/allowed-$6\"") throws {
+        try fake.write(apps.map { "package:\($0)\n" }.joined(), to: "apps")
+        var body = """
+        'devices -l') echo "R5TEST device transport_id:1"; echo "192.0.2.42:38222 device transport_id:2";;
+        'mdns services') ;;
+        *' shell pm list packages dev.tailops.companion') cat "$folder/apps";;
+        *' shell dumpsys package '*)
+          if [ -e "$folder/allowed-$6" ]; then echo ' android.permission.WRITE_SECURE_SETTINGS: granted=true'
+          elif [ ! -e "$folder/old-$6" ]; then echo ' android.permission.WRITE_SECURE_SETTINGS: granted=false'; fi;;
+        *' shell pm grant '*) \(grant);;
+
+        """
+        for id in ["1", "2"] { body += phone("-t \(id)", serial: "R5TEST", model: "TestPhone") }
+        try fake.answer(body.replacingOccurrences(of: "$folder", with: fake.folder.path))
+    }
+
+    private var grants: [String] { fake.calls.filter { $0.contains("pm grant") } }
+
+    func testAllowingPhoneControlsCoversBothBuildsAndBothRows() async throws {
+        let builds = ["dev.tailops.companion", "dev.tailops.companion.dev"]
+        try scriptControls(apps: builds + ["dev.tailops.companion.other"])
+        try fake.write("", to: "allowed-dev.tailops.companion")
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the answer on both rows") { engine.connectedPhones.map(\.controls) == [.notAllowed, .notAllowed] }
+        XCTAssertTrue(grants.isEmpty, "Nothing is granted without a click")
+
+        engine.allowPhoneControls(engine.connectedPhones[0].id)
+        XCTAssertEqual(engine.connectedPhones.map(\.controls), [.allowing, .allowing])
+        try await wait("the grant") { engine.connectedPhones.map(\.controls) == [.allowed, .allowed] }
+        XCTAssertEqual(grants.count, 1, "The build that had it already is left alone")
+        XCTAssertTrue(grants[0].hasSuffix("shell pm grant dev.tailops.companion.dev android.permission.WRITE_SECURE_SETTINGS"))
+
+        // Removed on the phone meanwhile: a refresh notices.
+        try FileManager.default.removeItem(at: fake.path("allowed-dev.tailops.companion"))
+        engine.refresh()
+        try await wait("the missing permission") { engine.connectedPhones.map(\.controls) == [.notAllowed, .notAllowed] }
+    }
+
+    func testPhoneAppInstalledLaterIsFoundByARefresh() async throws {
+        try scriptControls(apps: [])
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the answer") { engine.connectedPhones.first?.controls == .noApp }
+        try fake.write("package:dev.tailops.companion.dev\n", to: "apps")
+        engine.refresh()
+        try await wait("the app") { engine.connectedPhones.first?.controls == .notAllowed }
+    }
+
+    func testBuildThatIsTooOldIsNotGranted() async throws {
+        try scriptControls(apps: ["dev.tailops.companion", "dev.tailops.companion.dev"])
+        try fake.write("", to: "old-dev.tailops.companion")
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the answer") { engine.connectedPhones.first?.controls == .notAllowed }
+        engine.allowPhoneControls(engine.connectedPhones[0].id)
+        try await wait("the grant") { engine.connectedPhones.first?.controls == .allowed }
+        XCTAssertEqual(grants.count, 1)
+        XCTAssertTrue(grants[0].contains("dev.tailops.companion.dev "))
+        XCTAssertTrue(engine.log.contains("is too old for phone controls"))
+    }
+
+    func testRefusedPermissionCanBeRetried() async throws {
+        try scriptControls(apps: ["dev.tailops.companion"], grant: "exit 255")
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the answer") { engine.connectedPhones.first?.controls == .notAllowed }
+        for attempt in 1...2 {
+            engine.allowPhoneControls(engine.connectedPhones[0].id)
+            try await wait("the refusal") { engine.connectedPhones.first?.controls == .failed }
+            XCTAssertEqual(grants.count, attempt)
+        }
+    }
+
+    func testAnotherPhoneOnTheSameConnectionIsNotGranted() async throws {
+        try scriptControls(apps: ["dev.tailops.companion"])
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the answer") { engine.connectedPhones.first?.controls == .notAllowed }
+        let script = try String(contentsOf: fake.path("adb"), encoding: .utf8)
+        try fake.script(script.replacingOccurrences(of: "echo 'R5TEST'", with: "echo 'OTHER'"))
+        engine.allowPhoneControls(engine.connectedPhones[0].id)
+        try await wait("the refusal") { engine.connectedPhones.first?.controls == .failed }
+        XCTAssertTrue(grants.isEmpty)
+    }
+
+    func testClosingThePageForgetsTheAnswer() async throws {
+        try scriptControls(apps: ["dev.tailops.companion"])
+        let engine = makeEngine()
+        engine.open()
+        try await wait("the answer") { engine.connectedPhones.first?.controls == .notAllowed }
+        engine.close()
+        try fake.write("", to: "allowed-dev.tailops.companion")
+        engine.open()
+        try await wait("a new answer") { engine.connectedPhones.first?.controls == .allowed }
+    }
+
     // MARK: Reporting to a script or agent
 
     private func result(_ url: URL) -> [String: Any] {
@@ -427,6 +529,24 @@ final class AndroidPhoneEngineTests: XCTestCase {
         engine.report(to: url)
         try await wait("the result") { self.result(url)["state"] as? String == "failed" }
         XCTAssertFalse((result(url)["message"] as? String ?? "").isEmpty)
+    }
+
+    func testTheWindowThatOpensForARequestDoesNotCancelIt() async throws {
+        try fake.answer("'devices -l') echo 'phone unauthorized';;\n'mdns services') ;;")
+        let url = fake.path("result.json")
+        let engine = makeEngine()
+        let window = NSWindow(contentViewController: NSHostingController(rootView: AndroidPhonesSettingsView(engine: engine)))
+        window.isReleasedWhenClosed = false
+        // As in the app: the page is in the window before the window is on screen.
+        engine.report(to: url)
+        try await wait("the first look") { engine.refreshCount == 1 }
+        XCTAssertEqual(result(url)["state"] as? String, "pending")
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(result(url)["state"] as? String, "pending")
+        window.close()
+        try await wait("the page to stop") { engine.isIdle }
+        XCTAssertEqual(result(url)["state"] as? String, "cancelled")
     }
 
     func testOnlyAFreshSavedRequestIsAnsweredAndOnlyOnce() async throws {

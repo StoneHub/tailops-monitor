@@ -34,6 +34,7 @@ parser.add_argument('--notes', help='Release notes; written to docs/releases/<ve
 parser.add_argument('--dry-run', action='store_true', help='Bump, test, build, and zip, then restore the tree without committing or publishing')
 parser.add_argument('--install', action='store_true', help='After publishing, download the release from GitHub and install it')
 parser.add_argument('--install-only', metavar='TAG', help='Download an existing release from GitHub and install it, e.g. v1.1.0')
+parser.add_argument('--install-build', action='store_true', help='Build and sign the current checkout as it is and install it, without a version bump, tag, or release')
 options = parser.parse_args()
 
 
@@ -77,6 +78,54 @@ def signing_identity():
     raise SystemExit(f'No signing identity for team {OWNER_TEAM} is installed; set TAILOPS_SIGN_IDENTITY.')
 
 
+def build_app(identity, version):
+    """Build, sign, and check the Release product of the current tree."""
+    step('xcodebuild Release')
+    derived = work / 'DerivedData'
+    run(['xcodebuild', '-project', str(pbxproj.parent), '-scheme', 'TailOpsMac', '-configuration', 'Release',
+         '-destination', 'platform=macOS', '-derivedDataPath', str(derived),
+         'CODE_SIGN_STYLE=Manual', f'CODE_SIGN_IDENTITY={identity}', f'DEVELOPMENT_TEAM={OWNER_TEAM}',
+         # A development certificate otherwise adds get-task-allow, which a shipped build must not carry.
+         'CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO', 'build'], quiet=True)
+    app = derived / 'Build/Products/Release/TailOps.app'
+    run(['codesign', '--verify', '--deep', '--strict', str(app)], quiet=True)
+    for bundle in (app, app / 'Contents/PlugIns/TailOpsWidget.appex'):
+        if signing_team(bundle) != OWNER_TEAM:
+            raise SystemExit(f'{bundle.name} is not signed by team {OWNER_TEAM}.')
+        entitlements = subprocess.check_output(['codesign', '-d', '--entitlements', ':-', str(bundle)], stderr=subprocess.DEVNULL)
+        if entitlements and plistlib.loads(entitlements).get('com.apple.security.get-task-allow'):
+            raise SystemExit(f'{bundle.name} allows debugger attachment in a Release build.')
+        built = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
+        if built != version:
+            raise SystemExit(f'{bundle.name} reports version {built}, expected {version}.')
+    step(f'Built and verified {app.relative_to(root)}')
+    return app
+
+
+def install_app(app, scratch):
+    """Swap the installed app for `app`, keeping the previous copy in `scratch` until the new one checks out."""
+    # The host app is a login item without a Dock icon; quit it so the bundle can be replaced.
+    subprocess.run(['osascript', '-e', 'quit app id "dev.tailops.monitor"'], capture_output=True)
+    # Only the app itself: `TailOps --mcp` processes belong to coding agents and end with them.
+    subprocess.run(['pkill', '-f', f'^{INSTALL_PATH}/Contents/MacOS/TailOps$'], capture_output=True)
+    previous = scratch / 'TailOps-previous.app'
+    if INSTALL_PATH.exists():
+        run(['mv', str(INSTALL_PATH), str(previous)])
+    try:
+        run(['ditto', str(app), str(INSTALL_PATH)])
+        run(['codesign', '--verify', '--deep', '--strict', str(INSTALL_PATH)], quiet=True)
+    except SystemExit:
+        if previous.exists():
+            subprocess.run(['rm', '-rf', str(INSTALL_PATH)])
+            run(['mv', str(previous), str(INSTALL_PATH)])
+        raise
+    # Restart the widget extension too; otherwise WidgetKit can keep running the previous unlinked binary.
+    subprocess.run(['pkill', '-x', 'TailOpsWidget'], capture_output=True)
+    run(['open', str(INSTALL_PATH)])
+    info = plistlib.loads((INSTALL_PATH / 'Contents/Info.plist').read_bytes())
+    step(f'Installed TailOps {info["CFBundleShortVersionString"]} (build {info["CFBundleVersion"]}) at {INSTALL_PATH} and launched it')
+
+
 def install_release(tag):
     """Download a published release asset, check it against its checksum and signature, and install it."""
     version = tag.removeprefix('v')
@@ -102,29 +151,17 @@ def install_release(tag):
             raise SystemExit(f'{asset} contains version {built}, expected {version}.')
         step(f'Verified {asset}: checksum, signature, team {OWNER_TEAM}, version {version}')
 
-        # The host app is a login item without a Dock icon; quit it so the bundle can be replaced.
-        subprocess.run(['osascript', '-e', 'quit app id "dev.tailops.monitor"'], capture_output=True)
-        # Only the app itself: `TailOps --mcp` processes belong to coding agents and end with them.
-        subprocess.run(['pkill', '-f', f'^{INSTALL_PATH}/Contents/MacOS/TailOps$'], capture_output=True)
-        previous = scratch / 'TailOps-previous.app'
-        if INSTALL_PATH.exists():
-            run(['mv', str(INSTALL_PATH), str(previous)])
-        try:
-            run(['ditto', str(app), str(INSTALL_PATH)])
-            run(['codesign', '--verify', '--deep', '--strict', str(INSTALL_PATH)], quiet=True)
-        except SystemExit:
-            if previous.exists():
-                subprocess.run(['rm', '-rf', str(INSTALL_PATH)])
-                run(['mv', str(previous), str(INSTALL_PATH)])
-            raise
-        # Restart the widget extension too; otherwise WidgetKit can keep running the previous unlinked binary.
-        subprocess.run(['pkill', '-x', 'TailOpsWidget'], capture_output=True)
-        run(['open', str(INSTALL_PATH)])
-        step(f'Installed TailOps {version} at {INSTALL_PATH} and launched it')
+        install_app(app, scratch)
 
 
 if options.install_only:
     install_release(options.install_only)
+    sys.exit(0)
+
+if options.install_build:
+    built_app = build_app(signing_identity(), plistlib.loads(app_plist.read_bytes())['CFBundleShortVersionString'])
+    with tempfile.TemporaryDirectory(prefix='tailops-install-') as scratch:
+        install_app(built_app, Path(scratch))
     sys.exit(0)
 
 # a. Preconditions: releases come only from a clean, pushed main with the owner's signing identity.
@@ -201,25 +238,7 @@ try:
     step('npm test and swift test')
     run(['npm', 'test'], quiet=True)
     run(['swift', 'test'], quiet=True, cwd=project_dir)
-    step('xcodebuild Release')
-    derived = work / 'DerivedData'
-    run(['xcodebuild', '-project', str(pbxproj.parent), '-scheme', 'TailOpsMac', '-configuration', 'Release',
-         '-destination', 'platform=macOS', '-derivedDataPath', str(derived),
-         'CODE_SIGN_STYLE=Manual', f'CODE_SIGN_IDENTITY={identity}', f'DEVELOPMENT_TEAM={OWNER_TEAM}',
-         # A development certificate otherwise adds get-task-allow, which a shipped build must not carry.
-         'CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO', 'build'], quiet=True)
-    app = derived / 'Build/Products/Release/TailOps.app'
-    run(['codesign', '--verify', '--deep', '--strict', str(app)], quiet=True)
-    for bundle in (app, app / 'Contents/PlugIns/TailOpsWidget.appex'):
-        if signing_team(bundle) != OWNER_TEAM:
-            raise SystemExit(f'{bundle.name} is not signed by team {OWNER_TEAM}.')
-        entitlements = subprocess.check_output(['codesign', '-d', '--entitlements', ':-', str(bundle)], stderr=subprocess.DEVNULL)
-        if entitlements and plistlib.loads(entitlements).get('com.apple.security.get-task-allow'):
-            raise SystemExit(f'{bundle.name} allows debugger attachment in a Release build.')
-        built = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
-        if built != version:
-            raise SystemExit(f'{bundle.name} reports version {built}, expected {version}.')
-    step(f'Built and verified {app.relative_to(root)}')
+    app = build_app(identity, version)
 
     # d. Package.
     zip_path = work / f'TailOps-{version}.zip'

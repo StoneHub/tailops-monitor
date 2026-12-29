@@ -137,7 +137,7 @@ internal fun WirelessDebuggingCard(resumeTick: Int) {
             if (!granted) {
                 val command = WirelessDebugging.grantCommand(context.packageName)
                 Text(
-                    text = "To control wireless debugging from this phone, run this once on a computer it is connected to with adb. It can't be run on the phone.",
+                    text = "To control wireless debugging from this phone, connect it to TailOps on a Mac once: Settings → Phones → Allow Phone Controls. Or run this on a computer it is connected to with adb. It can't be run on the phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

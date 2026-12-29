@@ -130,17 +130,17 @@ The companion app also controls wireless debugging on Android 11 and newer. It w
 
 Android starts its debugging service only when the wireless debugging switch changes from off to on, so a phone can say "on" and still refuse every computer until it is cycled. That is what reconnecting fixes.
 
-Changing the switch needs a permission only adb can grant, once per install. Run this on a computer the phone is connected to, not on the phone:
+Changing the switch needs a permission only adb can grant, once per install. In TailOps for Mac, connect the phone in **Settings → Phones** and press **Allow Phone Controls**. Or run this on a computer the phone is connected to, not on the phone:
 
 ```bash
 adb shell pm grant dev.tailops.companion android.permission.WRITE_SECURE_SETTINGS
 ```
 
-The app shows the same command with a copy button until it is granted. The grant survives updates and is removed on uninstall. Connect Android's **Allow Phone Controls** button does not cover TailOps, because Android grants this per app. TailOps uses it only for the wireless debugging switch and the approval timeout.
+The app shows both ways, with a copy button for the command, until it is granted. The grant survives updates and is removed on uninstall. The button of the same name in Connect Android does not cover TailOps, because Android grants this per app. TailOps uses it only for the wireless debugging switch and the approval timeout.
 
 If Connect Android's phone app is installed too, both can switch wireless debugging, and each shows what the other did. Turn on Stay connected in only one of them: with both on, their checks can overlap and one can restart a connection the other just made. TailOps says so in the app when it finds both.
 
-A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair and grant it separately.
+A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair it separately. **Allow Phone Controls** covers whichever of the two is installed; the command needs the `.dev` name.
 
 ## Android phones
 
@@ -148,6 +148,7 @@ A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) besid
 
 - **Connect** and **Disconnect** work per phone. The list holds phones on USB, phones that advertise wireless debugging on this network, and your own Android devices on Tailscale. Phones that other people share with you are left out. macOS asks once whether TailOps may find devices on the local network.
 - **Show QR Code** pairs a new phone: on the phone, open Developer options → Wireless debugging → Pair device with QR code. Each phone needs this once. The code is random, lasts five minutes, and is never logged.
+- **Allow Phone Controls** appears under a connected phone that has the TailOps app. It lets that app turn wireless debugging on and off (see [Wireless debugging](#wireless-debugging)). A phone app too old to ask for the permission gets no button, and Details says so.
 - A **starred** phone connects by itself when the page opens, and after each tailnet refresh: at launch, on wake, when the network changes, and hourly. That pass lasts about ten seconds. A phone you disconnect by hand stays disconnected until you connect it again or TailOps restarts.
 - **Details** has the log and **Choose ADB…**.
 
@@ -211,7 +212,9 @@ scripts/release.py minor --notes "What changed, in a sentence or two." --install
 
 The script bumps the app and widget versions and the build number, runs `npm test` and `swift test`, builds and signs a Release product without `get-task-allow`, verifies the signature, team, and version, zips `TailOps-<version>.zip` with a SHA-256 file, commits with `[skip ci]` (the gates already ran locally), tags, pushes, and publishes the pre-release. `--dry-run` stops after the zip and restores the tree. `--install` (or `--install-only v1.1.0` for an existing release) downloads the published zip, checks it against its checksum and signature, and installs it into `/Applications`.
 
-Settings → General → **Check for Updates** asks GitHub for the newest release on demand. **Update** downloads it, requires the same signing team as the running app, refuses a quarantined download instead of clearing the flag, and swaps the app after it quits, restoring the previous copy if the new one fails its signature check. If your account can't replace the app, it says so before downloading; if the swap still fails, the copy left in place reopens. The log is at `~/Library/Application Support/TailOpsMac/update.log`.
+To try the current checkout before a release, run `scripts/release.py --install-build`. It builds and signs the tree as it is, with the version it already has, and installs that into `/Applications`. It changes no version, tag, or release, and it runs no tests.
+
+Settings → General → **Check for Updates** asks GitHub for the newest release on demand. **Update** downloads it, requires the same signing team as the running app, refuses a quarantined download instead of clearing the flag, and swaps the app after it quits, restoring the previous copy if the new one fails its signature check. If your account can't replace the app, it says so before downloading; if the swap still fails, the last good copy reopens. If that copy could not be put back, it stays where it is and the log says where. The log is at `~/Library/Application Support/TailOpsMac/update.log`.
 
 ## Current follow-up work
 
