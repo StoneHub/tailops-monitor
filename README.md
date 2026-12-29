@@ -9,7 +9,7 @@ TailOps is a macOS-first Tailscale companion. The supported product is the Widge
 | Native macOS app and widget | Supported product | Signed App Group build, installed app, running process, and WidgetKit registration are separate checks |
 | Linux `tailopsd` CLI | Platform project | Versioned read-only observation contract; package, host, install, runtime, and Fleet transport are separate checks |
 | Taildrop Finder Service | Supported same-account transfer path | Requires the local Tailscale CLI and a reachable destination |
-| Android Companion | Tailnet-only companion app (`platforms/android/`) | On-device OTP extraction, AES-256-GCM over Tailscale, Keychain/Keystore secrets, wireless debugging reconnect widget, F-Droid release (`android-v*`) |
+| Android Companion | Tailnet-only companion app (`platforms/android/`) | On-device OTP extraction, AES-256-GCM over Tailscale, Keychain/Keystore secrets, wireless debugging widget, tile and Stay connected, F-Droid release (`android-v*`) |
 
 TailOps is the live operational client for Monroe's Fleet. The separate private Fleet repository owns durable identity, desired state, runbooks, and dated evidence. TailOps does not import that inventory or treat it as live health. See [ADR-0002](docs/adr/0002-fleet-integration.md).
 
@@ -17,7 +17,7 @@ TailOps is the live operational client for Monroe's Fleet. The separate private 
 
 ```text
 platforms/macos/TailOpsMac/       Native app, widget, shared state, intents, and Swift tests
-platforms/android/                Android companion app (`dev.tailops.companion`): OTP forwarding and reconnect widget
+platforms/android/                Android companion app (`dev.tailops.companion`): OTP forwarding and wireless debugging
 platforms/linux/tailopsd/         Read-only Linux Fleet observation CLI and contract tests
 docs/                             Current agent guidance, architecture decisions, and history
 ```
@@ -119,17 +119,26 @@ On Android 15+, if the OS redacts sensitive OTP notification text, run:
 adb shell appops set dev.tailops.companion RECEIVE_SENSITIVE_NOTIFICATIONS allow
 ```
 
-### Wireless debugging widget
+### Wireless debugging
 
-The companion app has a home-screen widget (Android 11+) that reconnects wireless debugging in one tap: off, a one-second wait, on, then it shows the address once the phone accepts connections. Android starts its debugging service only when that switch changes from off to on, so a phone can say "on" and still refuse every computer until it is cycled. The widget's power button turns wireless debugging off. It works without a paired Mac.
+The companion app also controls wireless debugging on Android 11 and newer. It works without a paired Mac, and has everything the [Connect Android](https://github.com/StoneHub/connect-android) phone app has:
 
-Changing the switch needs a permission only adb can grant, once per install:
+- **Widget:** one tap reconnects: off, a one-second wait, on, then it shows the address once the phone accepts connections. Its power button turns wireless debugging off. When Wi-Fi returns, it checks the port again before it says **Ready to connect**.
+- **Wireless ADB tile** in Quick Settings: turns wireless debugging on or off and shows the current port. If the phone is not answering, a tap reconnects it.
+- **Stay connected** (off by default): brings wireless debugging back after Wi-Fi changes and after a restart. Android runs a short check about every 15 minutes while the phone is on Wi-Fi, and the app reconnects only if nothing answers. On versions that turn the switch off when Wi-Fi drops, it turns it back on when Wi-Fi returns. If you turn debugging off by hand while on Wi-Fi, it stays off until the phone restarts.
+- **Keep computer approvals from expiring:** stops Android from forgetting a paired computer after 7 unused days.
+
+Android starts its debugging service only when the wireless debugging switch changes from off to on, so a phone can say "on" and still refuse every computer until it is cycled. That is what reconnecting fixes.
+
+Changing the switch needs a permission only adb can grant, once per install. Run this on a computer the phone is connected to, not on the phone:
 
 ```bash
 adb shell pm grant dev.tailops.companion android.permission.WRITE_SECURE_SETTINGS
 ```
 
-The app uses it only for the wireless debugging switch, and only when you tap. The [Connect Android](https://github.com/StoneHub/connect-android) phone app has the same widget, plus an option to reconnect by itself after Wi-Fi changes.
+The app shows the same command with a copy button until it is granted. The grant survives updates and is removed on uninstall. Connect Android's **Allow Phone Controls** button does not cover TailOps, because Android grants this per app. TailOps uses it only for the wireless debugging switch and the approval timeout.
+
+If Connect Android's phone app is installed too, both can switch wireless debugging, and each shows what the other did. Turn on Stay connected in only one of them: with both on, their checks can overlap and one can restart a connection the other just made. TailOps says so in the app when it finds both.
 
 A debug build installs as **TailOps (test)** (`dev.tailops.companion.dev`) beside the release. Pair and grant it separately.
 

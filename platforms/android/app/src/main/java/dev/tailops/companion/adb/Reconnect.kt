@@ -57,6 +57,6 @@ object Reconnect {
         finder.clearCache()
         // Without Wi-Fi there is nothing to wait for: Android starts listening once it returns.
         if (!debugging.setOn(true) || !debugging.onWifi()) return
-        finder.find(READY_TIMEOUT_MS)
+        if (finder.find(READY_TIMEOUT_MS) == null) finder.reconnectDidNotHelp()
     }
 }

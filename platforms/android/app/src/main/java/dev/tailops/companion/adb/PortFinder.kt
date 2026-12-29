@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Finds the port adbd is using for wireless debugging by browsing for this
  * phone's own `_adb-tls-connect._tcp` mDNS service, the same record a Mac
- * would see on the LAN. The last good port is cached so the widget can
- * show it immediately.
+ * would see on the LAN. The last good port is cached so the widget and tile
+ * can show it immediately.
  */
 class PortFinder(context: Context) {
 
@@ -42,6 +42,17 @@ class PortFinder(context: Context) {
     /** True once a lookup has finished without finding the service; false again when one succeeds. */
     fun lastLookupFailed(): Boolean = prefs.getBoolean(KEY_MISSED, false)
 
+    /**
+     * Whether a miss is good evidence that the service stopped. False until a
+     * lookup has worked on this phone, and after a reconnect did not help, so
+     * the background check never cycles debugging over and over.
+     */
+    fun mayReconnectUnasked(): Boolean = prefs.getBoolean(KEY_RELIABLE, false)
+
+    fun reconnectDidNotHelp() {
+        prefs.edit { putBoolean(KEY_RELIABLE, false) }
+    }
+
     /** Looks up the port off the main thread and reports on the main thread. */
     fun findAsync(onResult: (Endpoint?) -> Unit) {
         val main = Handler(Looper.getMainLooper())
@@ -61,6 +72,7 @@ class PortFinder(context: Context) {
         prefs.edit {
             if (port != null) {
                 putInt(KEY_PORT, port)
+                putBoolean(KEY_RELIABLE, true)
             } else {
                 remove(KEY_PORT)
             }
@@ -94,7 +106,9 @@ class PortFinder(context: Context) {
             // Resolve one at a time: NsdManager rejects overlapping resolves on older releases.
             while (true) {
                 val left = deadline - SystemClock.elapsedRealtime()
-                val candidate = found.poll(maxOf(left, 0), TimeUnit.MILLISECONDS) ?: return null
+                // A stale record can be queued again below. Even a nonempty queue must time out.
+                if (left <= 0) return null
+                val candidate = found.poll(left, TimeUnit.MILLISECONDS) ?: return null
                 val resolved = resolve(nsd, candidate)
                 @Suppress("DEPRECATION")
                 val host = resolved?.host?.hostAddress?.substringBefore('%')
@@ -148,6 +162,7 @@ class PortFinder(context: Context) {
         private const val SERVICE_TYPE = "_adb-tls-connect._tcp"
         private const val KEY_PORT = "port"
         private const val KEY_MISSED = "missed"
+        private const val KEY_RELIABLE = "reliable"
         private const val DISCOVERY_TIMEOUT_MS = 2_500L
         private const val RESOLVE_TIMEOUT_MS = 2_000L
         private const val CONNECT_TIMEOUT_MS = 500

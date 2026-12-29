@@ -24,22 +24,22 @@ class DebugWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        AdbSettingWatcher.cancel(context)
+        WidgetWifiRefresh.cancel(context)
+        if (!KeepAlive.isOn(context)) AdbSettingWatcher.cancel(context)
     }
 
     companion object {
         fun ids(context: Context): IntArray = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, DebugWidgetProvider::class.java))
 
-        fun updateAll(context: Context) {
+        fun updateAll(context: Context, state: DebugState) {
             val ids = ids(context)
-            if (ids.isNotEmpty()) render(context, AppWidgetManager.getInstance(context), ids)
+            if (ids.isNotEmpty()) render(context, AppWidgetManager.getInstance(context), ids, state)
         }
 
-        private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
-            val state = WirelessDebugging(context).state()
+        private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, state: DebugState) {
             val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Two cells only fit the reconnect button; the app still turns debugging off.
+                // Two cells only fit the reconnect button; the tile and the app still turn debugging off.
                 RemoteViews(
                     mapOf(
                         SizeF(110f, 40f) to build(context, state, roomForOff = false),

@@ -5,7 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Granted over adb; lets the widget switch wireless debugging off and on. -->
+    <!-- Stay connected: check again after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Granted over adb; lets the widget, tile and app switch wireless debugging off and on. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -15,8 +17,15 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Both apps can switch wireless debugging, so the app says when Connect Android is installed too. -->
+    <queries>
+        <package android:name="com.monroestone.connectandroid" />
+        <package android:name="com.monroestone.connectandroid.dev" />
+    </queries>
+
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -67,6 +76,44 @@
         <receiver
             android:name=".adb.ToggleReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".adb.WidgetWifiRefresh"
+            android:exported="false" />
+
+        <service
+            android:name=".adb.WirelessDebuggingTileService"
+            android:enabled="@bool/has_wireless_debugging"
+            android:exported="true"
+            android:icon="@drawable/ic_adb_wifi"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <receiver
+            android:name=".adb.KeepAlive$WifiReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".adb.KeepAlive$RearmReceiver"
+            android:enabled="@bool/has_wireless_debugging"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".adb.StayConnectedJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".adb.AdbSettingWatcher"
