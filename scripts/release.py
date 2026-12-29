@@ -104,7 +104,8 @@ def install_release(tag):
 
         # The host app is a login item without a Dock icon; quit it so the bundle can be replaced.
         subprocess.run(['osascript', '-e', 'quit app id "dev.tailops.monitor"'], capture_output=True)
-        subprocess.run(['pkill', '-x', 'TailOps'], capture_output=True)
+        # Only the app itself: `TailOps --mcp` processes belong to coding agents and end with them.
+        subprocess.run(['pkill', '-f', f'^{INSTALL_PATH}/Contents/MacOS/TailOps$'], capture_output=True)
         previous = scratch / 'TailOps-previous.app'
         if INSTALL_PATH.exists():
             run(['mv', str(INSTALL_PATH), str(previous)])

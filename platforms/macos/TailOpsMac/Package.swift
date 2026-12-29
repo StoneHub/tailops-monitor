@@ -41,6 +41,8 @@ let package = Package(
             path: "App",
             exclude: ["TailOpsMacApp.swift"],
             sources: [
+                "AndroidAgentBridge.swift",
+                "ADB.swift",
                 "BoundedProcessRunner.swift",
                 "HostFixStarter.swift",
                 "TaildropServiceProvider.swift",

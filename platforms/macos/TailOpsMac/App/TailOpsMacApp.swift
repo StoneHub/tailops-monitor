@@ -86,6 +86,19 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum TailOpsLauncher {
+    static func main() {
+        // --status and --mcp never open a window; they answer on stdout and exit with their caller.
+        let arguments = CommandLine.arguments
+        if arguments.contains("--status") || arguments.contains("--mcp") {
+            Task { exit(await AndroidAgentBridge.runCommandLine(arguments)) }
+            // The main run loop also carries the Bonjour search that connect uses.
+            while true { RunLoop.main.run(mode: .default, before: .distantFuture) }
+        }
+        TailOpsMacApp.main()
+    }
+}
+
 struct TailOpsMacApp: App {
     @NSApplicationDelegateAdaptor(TailOpsAppDelegate.self) private var appDelegate
     @StateObject private var monitor: TailnetMonitor
