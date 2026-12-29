@@ -7,21 +7,20 @@ import XCTest
 final class FakeADB {
     let folder: URL
     let defaults: UserDefaults
-    private let suite = "tailops-adb-tests-" + UUID().uuidString
     private var log: URL { folder.appending(path: "calls") }
     private var environmentLog: URL { folder.appending(path: "environment") }
     var url: URL { folder.appending(path: "adb") }
 
     init() throws {
-        folder = FileManager.default.temporaryDirectory.appending(path: suite)
+        folder = FileManager.default.temporaryDirectory.appending(path: "tailops-adb-tests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defaults = UserDefaults(suiteName: suite)!
+        // A path keeps the file in this folder. A plain name leaves an empty one in ~/Library/Preferences.
+        defaults = UserDefaults(suiteName: folder.appending(path: "defaults").path)!
         try script("exit 7")
         defaults.set(url.path, forKey: ADB.selectedPathKey)
     }
 
     func remove() {
-        defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: folder)
     }
 
