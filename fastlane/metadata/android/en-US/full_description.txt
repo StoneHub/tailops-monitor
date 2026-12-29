@@ -7,7 +7,7 @@ How it works:
 - No cloud relay and no browser tab to keep alive.
 
 Wireless debugging (ADB), with or without a paired Mac:
-- A home-screen widget reconnects in one tap, for phones that say it is on but refuse to connect. It says ready only once the phone accepts connections.
+- A home-screen widget reconnects in one tap, for phones that say it is on but refuse to connect. It checks that the phone accepts connections before it says ready.
 - A Quick Settings tile turns wireless debugging on or off and shows the port.
 - Stay connected, off by default, brings wireless debugging back after Wi-Fi changes and restarts. While it is on, Android runs a short check about every 15 minutes on Wi-Fi.
 - Optionally stops Android from forgetting paired computers after 7 unused days.
