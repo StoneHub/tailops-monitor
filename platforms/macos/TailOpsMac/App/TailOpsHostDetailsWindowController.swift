@@ -487,6 +487,15 @@ struct TailOpsHostDetailsView: View {
                 }
             }
 
+            if host.role == .peer, host.operatingSystem?.lowercased() == "android" {
+                Button {
+                    TailOpsSettingsWindowController.shared.show(section: .phones)
+                } label: {
+                    Label("Phones", systemImage: "iphone.gen3")
+                }
+                .help("Connect this phone for wireless debugging")
+            }
+
             Spacer(minLength: 4)
 
             if let badge = model.copiedBadgeText, badge != "Copied details" {

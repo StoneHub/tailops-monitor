@@ -32,6 +32,18 @@ final class BoundedProcessRunnerTests: XCTestCase {
         }
     }
 
+    func testStandardInputReachesTheChildAndEnds() async throws {
+        let result = try await BoundedProcessRunner().run(
+            executableURL: URL(fileURLWithPath: "/bin/cat"),
+            arguments: [],
+            standardInput: Data("secret\n".utf8),
+            timeout: 10,
+            maximumStandardOutputBytes: 64,
+            maximumStandardErrorBytes: 64
+        )
+        XCTAssertEqual(String(decoding: result.stdout, as: UTF8.self), "secret\n")
+    }
+
     private func run(
         _ script: String,
         maximumOutputBytes: Int,

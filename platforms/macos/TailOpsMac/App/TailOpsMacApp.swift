@@ -18,6 +18,18 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = TaildropServiceProvider.shared
         NSUpdateDynamicServices()
         TailOpsCompanionReceiverService.shared.start()
+        // The tailnet refreshes at launch, on wake, when the network changes, and hourly: the
+        // moments a starred phone may have come back.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(connectStarredPhones),
+            name: .tailOpsSnapshotDidUpdate,
+            object: nil
+        )
+    }
+
+    @objc private func connectStarredPhones() {
+        AndroidPhoneEngine.shared.connectStarredPhones()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -27,6 +39,7 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         TailOpsCompanionReceiverService.shared.stop()
+        AndroidPhoneEngine.shared.close()
         NSAppleEventManager.shared().removeEventHandler(
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
@@ -79,6 +92,9 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
             Task { await HostFixStarter.shared.startRequestedFix() }
         case "companion":
             TailOpsSettingsWindowController.shared.show(section: .companion)
+        case TailOpsPhonesSignal.url.host:
+            TailOpsSettingsWindowController.shared.show(section: .phones)
+            AndroidPhoneEngine.shared.answerSavedRequest()
         default:
             return
         }
@@ -88,9 +104,9 @@ final class TailOpsAppDelegate: NSObject, NSApplicationDelegate {
 @main
 enum TailOpsLauncher {
     static func main() {
-        // --status and --mcp never open a window; they answer on stdout and exit with their caller.
+        // These never open a window here; they answer on stdout and exit with their caller.
         let arguments = CommandLine.arguments
-        if arguments.contains("--status") || arguments.contains("--mcp") {
+        if ["--status", "--mcp", "--result-file"].contains(where: arguments.contains) {
             Task { exit(await AndroidAgentBridge.runCommandLine(arguments)) }
             // The main run loop also carries the Bonjour search that connect uses.
             while true { RunLoop.main.run(mode: .default, before: .distantFuture) }

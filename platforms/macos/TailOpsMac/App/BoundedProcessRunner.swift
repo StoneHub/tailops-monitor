@@ -33,6 +33,7 @@ struct BoundedProcessRunner: Sendable {
         arguments: [String],
         workingDirectory: URL? = nil,
         environment: [String: String]? = nil,
+        standardInput: Data? = nil,
         timeout: TimeInterval,
         maximumStandardOutputBytes: Int,
         maximumStandardErrorBytes: Int
@@ -40,6 +41,8 @@ struct BoundedProcessRunner: Sendable {
         precondition(timeout > 0)
         precondition(maximumStandardOutputBytes > 0)
         precondition(maximumStandardErrorBytes > 0)
+        // Input is written before the child starts, so it has to fit in the pipe.
+        precondition((standardInput?.count ?? 0) <= 4_096)
 
         let process = Process()
         let standardOutput = Pipe()
@@ -56,7 +59,14 @@ struct BoundedProcessRunner: Sendable {
         process.arguments = arguments
         process.currentDirectoryURL = workingDirectory
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        if let standardInput {
+            let pipe = Pipe()
+            try pipe.fileHandleForWriting.write(contentsOf: standardInput)
+            try pipe.fileHandleForWriting.close()
+            process.standardInput = pipe
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
         process.standardOutput = standardOutput
         process.standardError = standardError
 

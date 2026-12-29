@@ -3,6 +3,11 @@ import SwiftUI
 import TailOpsCore
 import TailOpsShared
 
+extension Notification.Name {
+    /// Its object is the `TailOpsSettingsView.SettingsSection` to show.
+    static let tailOpsOpenSettingsSection = Notification.Name("dev.tailops.monitor.open-settings-section")
+}
+
 struct TailOpsSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: TailOpsActionSettingsModel
@@ -11,11 +16,14 @@ struct TailOpsSettingsView: View {
     @State private var showsJSONEditor = false
     @State private var selectedSection: SettingsSection
     @State private var selectedHostID: EditableHostActions.ID?
+    private let phones: AndroidPhoneEngine
+    private let showsPhones: Bool
 
     enum SettingsSection: String, CaseIterable, Identifiable {
         case general = "General"
         case hostActions = "Host Actions"
         case companion = "Companion"
+        case phones = "Phones"
 
         var id: Self { self }
 
@@ -27,6 +35,8 @@ struct TailOpsSettingsView: View {
                 return "terminal"
             case .companion:
                 return "iphone.and.arrow.forward"
+            case .phones:
+                return "iphone.gen3.radiowaves.left.and.right"
             }
         }
     }
@@ -34,11 +44,15 @@ struct TailOpsSettingsView: View {
     init(
         model: TailOpsActionSettingsModel = TailOpsActionSettingsModel(),
         preferencesModel: TailOpsPreferencesModel = TailOpsPreferencesModel(),
-        initialSection: SettingsSection = .general
+        initialSection: SettingsSection = .general,
+        phones: AndroidPhoneEngine = .shared,
+        showsPhones: Bool = AndroidPhonesSettingsView.isUseful
     ) {
         _model = StateObject(wrappedValue: model)
         _preferencesModel = StateObject(wrappedValue: preferencesModel)
         _selectedSection = State(initialValue: initialSection)
+        self.phones = phones
+        self.showsPhones = showsPhones
     }
 
     var body: some View {
@@ -54,6 +68,8 @@ struct TailOpsSettingsView: View {
                 hostActionsContent
             case .companion:
                 TailOpsCompanionSettingsView()
+            case .phones:
+                AndroidPhonesSettingsView(engine: phones)
             }
         }
         .frame(minWidth: 820, minHeight: 560)
@@ -63,9 +79,14 @@ struct TailOpsSettingsView: View {
                 selectedHostID = model.hostActions.first?.id
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .tailOpsOpenCompanionSettings)) { _ in
-            selectedSection = .companion
+        .onReceive(NotificationCenter.default.publisher(for: .tailOpsOpenSettingsSection)) { notification in
+            if let section = notification.object as? SettingsSection { selectedSection = section }
         }
+    }
+
+    /// Phones is left out on a Mac with no use for it, unless something opened it.
+    private var sections: [SettingsSection] {
+        SettingsSection.allCases.filter { $0 != .phones || showsPhones || selectedSection == .phones }
     }
 
     private var sidebar: some View {
@@ -80,7 +101,7 @@ struct TailOpsSettingsView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
 
-            ForEach(SettingsSection.allCases) { section in
+            ForEach(sections) { section in
                 Button {
                     selectedSection = section
                 } label: {

@@ -9,7 +9,6 @@ import TailOpsShared
 
 extension Notification.Name {
     static let tailOpsCompanionStatusDidChange = Notification.Name("dev.tailops.monitor.companion-status-did-change")
-    static let tailOpsOpenCompanionSettings = Notification.Name("dev.tailops.monitor.open-companion-settings")
 }
 
 struct TailOpsCompanionListenerStatus: Equatable, Sendable {
@@ -742,18 +741,7 @@ final class TailOpsCompanionSettingsModel: ObservableObject {
     }
 
     func pairingQRImage() -> NSImage? {
-        guard let text = pairingURLString(),
-              let data = text.data(using: .utf8),
-              let filter = CIFilter(name: "CIQRCodeGenerator")
-        else { return nil }
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        let rep = NSCIImageRep(ciImage: scaled)
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-        return image
+        pairingURLString().flatMap(TailOpsQRCode.image(for:))
     }
 
     func copyPairingLink() {

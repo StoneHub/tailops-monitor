@@ -3,6 +3,19 @@ import XCTest
 @testable import TailOpsCore
 
 final class TailnetParsingTests: XCTestCase {
+    func testOwnPhonesLeavesOutOtherPeoplesOfflineAndNonAndroidDevices() throws {
+        let status = """
+        {"Self":{"UserID":1},"Peer":{
+          "a":{"HostName":"fold","OS":"android","Online":true,"UserID":1,"TailscaleIPs":["fd7a::1","100.64.0.7"]},
+          "b":{"HostName":"friend","OS":"android","Online":true,"UserID":2,"TailscaleIPs":["100.64.0.8"]},
+          "c":{"HostName":"pixel","OS":"android","Online":false,"UserID":1,"TailscaleIPs":["100.64.0.9"]},
+          "d":{"HostName":"server","OS":"linux","Online":true,"UserID":1,"TailscaleIPs":["100.64.0.10"]}
+        }}
+        """
+        XCTAssertEqual(try TailnetSnapshotParser().ownPhones(Data(status.utf8)), [TailnetPhone(name: "fold", address: "100.64.0.7")])
+        XCTAssertEqual(try TailnetSnapshotParser().ownPhones(Data(#"{"Peer":{"a":{"OS":"android","Online":true,"TailscaleIPs":["100.64.0.7"]}}}"#.utf8)), [])
+    }
+
     func testParserKeepsPrimaryAddressAndLastSeen() throws {
         let data = Data(
             """

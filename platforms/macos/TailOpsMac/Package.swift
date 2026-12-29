@@ -43,6 +43,9 @@ let package = Package(
             sources: [
                 "AndroidAgentBridge.swift",
                 "ADB.swift",
+                "AndroidPhone.swift",
+                "AndroidPhoneEngine.swift",
+                "AndroidPhonesSettingsView.swift",
                 "BoundedProcessRunner.swift",
                 "HostFixStarter.swift",
                 "TaildropServiceProvider.swift",

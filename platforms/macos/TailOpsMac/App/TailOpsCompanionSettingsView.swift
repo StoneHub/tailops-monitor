@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import SwiftUI
 import TailOpsCore
 import TailOpsShared
@@ -145,17 +146,7 @@ struct TailOpsCompanionSettingsView: View {
             if model.configuration.isPaired {
                 if model.showsPairingQR {
                     if let qr = model.pairingQRImage() {
-                        HStack {
-                            Spacer()
-                            Image(nsImage: qr)
-                                .interpolation(.none)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 176, height: 176)
-                                .padding(12)
-                                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            Spacer()
-                        }
+                        TailOpsQRCodeView(image: qr)
                     } else {
                         Text("Tailscale IP unavailable. Connect Tailscale to generate a pairing QR code.")
                             .font(.callout)
@@ -220,5 +211,34 @@ struct TailOpsCompanionSettingsView: View {
         }
         .padding(14)
         .tailOpsGlassPanel(tint: .blue)
+    }
+}
+
+enum TailOpsQRCode {
+    static func image(for text: String) -> NSImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(text.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+        let rep = NSCIImageRep(ciImage: output.transformed(by: CGAffineTransform(scaleX: 8, y: 8)))
+        let image = NSImage(size: rep.size)
+        image.addRepresentation(rep)
+        return image
+    }
+}
+
+/// A QR code on white, centered in its panel.
+struct TailOpsQRCodeView: View {
+    let image: NSImage
+
+    var body: some View {
+        Image(nsImage: image)
+            .interpolation(.none)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 176, height: 176)
+            .padding(12)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity)
     }
 }

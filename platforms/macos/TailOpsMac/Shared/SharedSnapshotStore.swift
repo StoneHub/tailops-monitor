@@ -177,6 +177,17 @@ public struct SharedSnapshotStore:
         return try loadFirstExisting(path: "tailops-fix-request.json", as: TailOpsFixRequest.self)
     }
 
+    public func savePhonesRequest(_ request: TailOpsPhonesRequest) throws {
+        let data = try JSONEncoder.tailops.encode(request)
+        try write(data, path: "tailops-phones-request.json")
+    }
+
+    /// Returns the saved request and removes it, so one request runs once.
+    public func takePhonesRequest() throws -> TailOpsPhonesRequest? {
+        defer { try? delete(path: "tailops-phones-request.json") }
+        return try loadFirstExisting(path: "tailops-phones-request.json", as: TailOpsPhonesRequest.self)
+    }
+
     public func loadRefreshHealth() throws -> TailOpsRefreshHealth? {
         try loadFirstExisting(path: "tailops-refresh-health.json", as: TailOpsRefreshHealth.self)
     }

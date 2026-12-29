@@ -14,6 +14,18 @@ public enum TailnetPeerSelectionPolicy: Sendable {
     }
 }
 
+/// An Android device on the tailnet that wireless debugging can be tried on.
+public struct TailnetPhone: Equatable, Sendable {
+    public let name: String
+    /// Its IPv4 address.
+    public let address: String
+
+    public init(name: String, address: String) {
+        self.name = name
+        self.address = address
+    }
+}
+
 public struct TailnetSnapshotParser: Sendable {
     private let peerSelectionPolicy: TailnetPeerSelectionPolicy
 
@@ -39,6 +51,21 @@ public struct TailnetSnapshotParser: Sendable {
             generatedAt: generatedAt,
             health: Self.health(from: response)
         )
+    }
+
+    /// Online Android peers of the same Tailscale user. Devices other people share are left out,
+    /// so TailOps never probes someone else's phone.
+    public func ownPhones(_ data: Data) throws -> [TailnetPhone] {
+        let response = try JSONDecoder().decode(TailscaleStatusResponse.self, from: data)
+        guard let owner = response.selfDevice?.userID else { return [] }
+        return response.peers.values
+            .compactMap { node in
+                guard node.os?.lowercased() == "android", node.online == true, node.userID == owner,
+                      let address = node.tailscaleIPs?.first(where: { !$0.contains(":") })
+                else { return nil }
+                return TailnetPhone(name: TailnetDisplayName.cleaned(node.hostName) ?? address, address: address)
+            }
+            .sorted { ($0.name, $0.address) < ($1.name, $1.address) }
     }
 
     /// Exit nodes are found among all peers, because provider nodes such as
@@ -217,6 +244,7 @@ private struct TailscaleStatusResponse: Decodable {
 
 private struct TailscaleNode: Decodable {
     let id: String?
+    let userID: Int64?
     let publicKey: String?
     let hostName: String?
     let dnsName: String?
@@ -235,6 +263,7 @@ private struct TailscaleNode: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case id = "ID"
+        case userID = "UserID"
         case publicKey = "PublicKey"
         case hostName = "HostName"
         case dnsName = "DNSName"
@@ -255,6 +284,7 @@ private struct TailscaleNode: Decodable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(String.self, forKey: .id)
+        userID = try? container.decodeIfPresent(Int64.self, forKey: .userID)
         publicKey = try container.decodeIfPresent(String.self, forKey: .publicKey)
         hostName = try container.decodeIfPresent(String.self, forKey: .hostName)
         dnsName = try container.decodeIfPresent(String.self, forKey: .dnsName)

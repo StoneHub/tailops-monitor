@@ -25,8 +25,8 @@ final class TailOpsSettingsWindowController {
 
         if let window, let hostingController {
             hostingController.rootView = settingsView
-            if section == .companion {
-                NotificationCenter.default.post(name: .tailOpsOpenCompanionSettings, object: nil)
+            if section != .general {
+                NotificationCenter.default.post(name: .tailOpsOpenSettingsSection, object: section)
             }
             show(window)
             return
