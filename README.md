@@ -123,7 +123,7 @@ adb shell appops set dev.tailops.companion RECEIVE_SENSITIVE_NOTIFICATIONS allow
 
 The companion app also controls wireless debugging on Android 11 and newer. It works without a paired Mac, and replaces the retired [Connect Android](https://github.com/StoneHub/connect-android) phone app:
 
-- **Widget:** one tap reconnects: off, a one-second wait, on, then it shows the address once the phone accepts connections. Its power button turns wireless debugging off. When Wi-Fi returns, it checks the port again before it says **Ready to connect**.
+- **Widget:** one tap reconnects: off, a one-second wait, on, then it shows the address once the phone accepts connections. Its power button turns wireless debugging off. When Wi-Fi returns, it checks the port again before it says **Ready to connect**. If Wi-Fi drops and returns while Android leaves the switch on, the widget is not told and can show the old address. A tap corrects it, and so does the 15-minute check when Stay connected is on.
 - **Wireless ADB tile** in Quick Settings: turns wireless debugging on or off and shows the current port. If the phone is not answering, a tap reconnects it.
 - **Stay connected** (off by default): brings wireless debugging back after Wi-Fi changes and after a restart. Android runs a short check about every 15 minutes while the phone is on Wi-Fi, and the app reconnects only if nothing answers. On versions that turn the switch off when Wi-Fi drops, it turns it back on when Wi-Fi returns. If you turn debugging off by hand while on Wi-Fi, it stays off until the phone restarts.
 - **Keep computer approvals from expiring:** stops Android from forgetting a paired computer after 7 unused days.

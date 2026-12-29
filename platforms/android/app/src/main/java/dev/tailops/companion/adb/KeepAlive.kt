@@ -45,12 +45,16 @@ object KeepAlive {
         }
     }
 
-    /** After a reboot or update: watch the setting again and catch the next Wi-Fi connection. */
-    fun rearm(context: Context) {
+    /**
+     * After a reboot or update: watch the setting again and catch the next Wi-Fi connection. Only a
+     * reboot turns debugging on right away; an update leaves it off if it was turned off by hand.
+     */
+    fun rearm(context: Context, afterReboot: Boolean) {
         if (!isOn(context)) return
         AdbSettingWatcher.schedule(context)
         StayConnectedJob.schedule(context)
-        if (!enableIfPossible(context) && !WirelessDebugging(context).onWifi()) arm(context)
+        val enabled = afterReboot && enableIfPossible(context)
+        if (!enabled && !WirelessDebugging(context).onWifi()) arm(context)
     }
 
     /** Called when wireless debugging turned off; only re-arms if Android did it because Wi-Fi left. */
@@ -107,7 +111,7 @@ object KeepAlive {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                    rearm(context)
+                    rearm(context, afterReboot = intent.action == Intent.ACTION_BOOT_COMPLETED)
                     if (DebugWidgetProvider.ids(context).isNotEmpty()) AdbSettingWatcher.schedule(context)
                 }
             }

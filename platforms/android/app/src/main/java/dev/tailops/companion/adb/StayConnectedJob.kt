@@ -26,7 +26,8 @@ class StayConnectedJob : JobService() {
             val finder = PortFinder(this)
             // Cycling cuts live connections, so look twice, and only trust a miss if lookups work here.
             val stopped = finder.find() == null && finder.mayReconnectUnasked() && finder.find() == null
-            if (stopped && debugging.isOn() && debugging.onWifi()) {
+            // The lookups take seconds. Stay connected, the switch or Wi-Fi may have been turned off meanwhile.
+            if (stopped && KeepAlive.isOn(this) && debugging.isOn() && KeepAlive.canEnable(this)) {
                 Reconnect.start(this) { jobFinished(params, false) }
             } else {
                 DebugSurfaces.refresh(this)
