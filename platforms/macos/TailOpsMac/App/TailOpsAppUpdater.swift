@@ -21,7 +21,7 @@ final class TailOpsAppUpdater: ObservableObject {
 
     @Published private(set) var state = State.idle
 
-    static let installPath = "/Applications/TailOps.app"
+    nonisolated static let installPath = "/Applications/TailOps.app"
     static let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/TailOpsMac/update.log")
 
@@ -86,6 +86,8 @@ final class TailOpsAppUpdater: ObservableObject {
         Task {
             let staging = FileManager.default.temporaryDirectory.appending(path: "tailops-update-\(UUID().uuidString)")
             do {
+                // Before the download, so an account that can't replace the app hears it now, not after the whole zip.
+                try Self.checkReplaceable()
                 try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
                 log("update \(Self.currentVersion) -> \(release.version); staging \(staging.path)")
                 let zip = try await download(release, to: staging)
@@ -173,19 +175,27 @@ final class TailOpsAppUpdater: ObservableObject {
         getxattr(url.path, "com.apple.quarantine", nil, 0, 0, 0) >= 0
     }
 
-    /// The running app cannot replace itself, so a detached shell script swaps the
-    /// bundles after this process exits, restores the old app if the new one fails
-    /// its signature check, and relaunches.
-    private func swap(_ bundle: URL, staging: URL) throws {
-        let script = staging.appending(path: "swap.sh")
-        let text = """
+    /// The swap moves the installed app aside after TailOps quits. Check that it can while TailOps is still
+    /// running, so an update that cannot finish fails here instead of closing the app.
+    nonisolated static func checkReplaceable(_ path: String = installPath) throws {
+        let folder = (path as NSString).deletingLastPathComponent
+        guard access(folder, W_OK) == 0, access(path, F_OK) != 0 || access(path, W_OK) == 0 else {
+            throw UpdateError(
+                "TailOps can't replace \(path) without an administrator. Download the update from the release page on GitHub instead."
+            )
+        }
+    }
+
+    /// Replaces the app at $5 with the one at $2 once process $1 exits. Whatever fails, it opens the app that
+    /// is left in place, and it deletes the previous copy only when there is an app in place.
+    nonisolated static let swapScript = """
         #!/bin/sh
-        pid="$1"; new="$2"; previous="$3"; log="$4"; target="\(Self.installPath)"
+        pid="$1"; new="$2"; previous="$3"; log="$4"; target="$5"
         note() { echo "$(date '+%Y-%m-%dT%H:%M:%S') swap: $1" >> "$log"; }
         while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
         note "app pid $pid exited"
         if [ -e "$target" ]; then
-            mv "$target" "$previous" || { note "could not move the current app aside"; exit 1; }
+            mv "$target" "$previous" || { note "could not move the current app aside; reopening it"; open "$target"; exit 1; }
             note "moved current app to $previous"
         fi
         if mv "$new" "$target"; then
@@ -200,11 +210,23 @@ final class TailOpsAppUpdater: ObservableObject {
             [ -e "$previous" ] && mv "$previous" "$target"
         fi
         # Restart the widget extension so WidgetKit loads the replaced bundle instead of the unlinked one.
-        /usr/bin/pkill -x TailOpsWidget 2>/dev/null && note "stopped stale TailOpsWidget extension" || true
+        pkill -x TailOpsWidget 2>/dev/null && note "stopped stale TailOpsWidget extension"
         open "$target" && note "launched $target"
-        [ -e "$previous" ] && rm -rf "$previous" && note "removed the previous app"
+        # The staging folder holds the zip, this script, the previous app and any rejected one.
+        # Keep it if no app is in place: the previous app in it is then the only copy.
+        if [ -e "$target" ]; then
+            rm -rf "$(dirname "$new")" && note "removed the staging folder"
+        else
+            note "no app at $target; the previous app is at $previous"
+        fi
         """
-        try text.write(to: script, atomically: true, encoding: .utf8)
+
+    /// The running app cannot replace itself, so a detached shell script swaps the
+    /// bundles after this process exits, restores the old app if the new one fails
+    /// its signature check, and relaunches.
+    private func swap(_ bundle: URL, staging: URL) throws {
+        let script = staging.appending(path: "swap.sh")
+        try Self.swapScript.write(to: script, atomically: true, encoding: .utf8)
 
         let previous = staging.appending(path: "TailOps-previous.app")
         let process = Process()
@@ -215,6 +237,7 @@ final class TailOpsAppUpdater: ObservableObject {
             bundle.path,
             previous.path,
             Self.logURL.path,
+            Self.installPath,
         ]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
