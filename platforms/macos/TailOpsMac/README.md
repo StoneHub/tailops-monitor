@@ -210,6 +210,4 @@ Current follow-up work:
 2. Improve dashboard action presets and common-port helpers in settings.
 3. Keep menu-bar UI as optional future scope only if the widget cannot cover a workflow.
 
-The completed native control-surface plan is archived at `../../../docs/archive/2026-05/2026-05-14-tailops-macos-control-surface.md`.
-
 Wishlist: TailOps Drop Zone.
