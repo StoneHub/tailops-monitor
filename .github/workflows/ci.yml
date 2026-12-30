@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
 
 permissions:
   contents: read
@@ -14,8 +17,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # main requires the check below, so a docs-only pull request has to report it
+  # as skipped. A path filter on the workflow would leave it pending and block the merge.
+  changes:
+    name: Find docs-only changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - name: List changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          printf '%s\n' "$files"
+          docs_only=false
+          if [ -n "$files" ] && ! grep -qvE '^docs/|\.md$' <<< "$files"; then
+            docs_only=true
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   validate:
     name: Node and macOS validation
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: macos-15
     timeout-minutes: 30
 
