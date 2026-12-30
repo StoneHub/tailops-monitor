@@ -231,10 +231,5 @@ Settings → General → **Check for Updates** asks GitHub for the newest releas
 - [Linux Fleet observation CLI](docs/adr/0003-linux-fleet-observation-cli.md)
 - [Retire the browser dashboard](docs/adr/0004-retire-browser-dashboard.md)
 - [Retire Wormhole and agent counts](docs/adr/0005-retire-wormhole-and-agent-counts.md)
-- [April browser concept](docs/archive/2026-04/2026-04-29-tailops-monitor-design.md)
-- [April implementation plan](docs/archive/2026-04/2026-04-29-tailops-monitor-implementation.md)
-- [May native control-surface plan](docs/archive/2026-05/2026-05-14-tailops-macos-control-surface.md)
-- [July first-run audit](docs/archive/2026-07/2026-07-03-tailops-first-run-audit.md)
-- [July trust-hardening report](docs/archive/2026-07/2026-07-11-tailops-trust-hardening.html)
 
 TailOps Monitor is available under the [MIT License](LICENSE).
